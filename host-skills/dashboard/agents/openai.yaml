@@ -1,0 +1,7 @@
+interface:
+  display_name: "Company Dashboard"
+  short_description: "View people, tasks, and outcomes"
+  default_prompt: "Show me my TeamEarly company dashboard. Ask before generating it if it is missing."
+
+policy:
+  allow_implicit_invocation: false

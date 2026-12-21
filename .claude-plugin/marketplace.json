@@ -1,0 +1,18 @@
+{
+  "name": "teamearly",
+  "owner": {
+    "name": "Early Technologies"
+  },
+  "metadata": {
+    "description": "Hire and manage AI employees for your company with your Early account. After installing, start a new session and say \"Sign me in to TeamEarly\"."
+  },
+  "plugins": [
+    {
+      "name": "teamearly",
+      "version": "0.3.68",
+      "description": "Hire and manage AI employees for your company with your Early account. After installing, start a new session and say \"Sign me in to TeamEarly\".",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}

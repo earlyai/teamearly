@@ -1,0 +1,474 @@
+[
+  {
+    "id": "welcome",
+    "category": "Getting started",
+    "question": "What is TeamEarly?",
+    "summary": "Build on your team’s knowledge and reviewed work instead of starting over.",
+    "answer": "**Welcome to TeamEarly.**\n\nTeamEarly is a platform for building and sharing skilled AI teams and organizational know-how. Employees can hire, train, and manage AI colleagues through Claude or Codex to deliver the business outcomes they own.\n\nYour company defines its Business Workflows in TeamEarly. Workflows, know-how, and reviewed work stay in one shared place for others to reuse.\n\nTeamEarly also creates a dashboard for your company, where managers see their teams, workflows, and company knowledge: what’s in progress, what the teams delivered, and the outcomes they achieved.\n\nUsage example: **Is my website ready for AI agents?**\n\nWith TeamEarly, I ask our AI readiness specialist (or hire one, if we don't have one yet) to run an AI readiness report on our website: can AI agents like ChatGPT and Claude find and read it? All it needs is the website address. I get a short report (the score, who fixes what, and the technical details) with a fix list for our marketing team, and I can keep it as a workflow that runs regularly to show what changed.",
+    "nextStep": "Use the approved English or Hebrew answer verbatim, including its example and Hebrew direction marks; for Hebrew read with language:\"he\". For any other conversation language, faithfully translate the approved English source, including its example. Do not describe that generated translation as approved copy or save it to the approved catalog. After the message, separately offer create or join if a company has not been selected. Otherwise continue with the selected company’s orientation. Omit dismissal prompts during onboarding. Do not repeat the welcome within the same setup journey or on every session start. The approved first-person example is product copy, not evidence of the user’s gender or a real website check.",
+    "triggers": [
+      "first-use-onboarding",
+      "company-creation"
+    ],
+    "examples": [],
+    "repeat": "until-dismissed",
+    "translations": {
+      "he": {
+        "answer": "‏**ברוכים הבאים ל־⁦TeamEarly⁩.**\n\n‏⁦TeamEarly⁩ היא פלטפורמה לבנייה ולשיתוף של צוותי בינה מלאכותית מיומנים וידע ארגוני. העובדים יכולים לגייס, להכשיר ולנהל עמיתי ⁦AI⁩ דרך ⁦Claude⁩ או ⁦Codex⁩ כדי להשיג את התוצאות העסקיות שבאחריותם.\n\n‏החברה מגדירה את תהליכי העבודה שלה (⁦Business Workflows⁩) ב־⁦TeamEarly⁩. תהליכי העבודה, הידע והתוצרים שנבדקו נשמרים במקום משותף אחד, לשימוש חוזר של אחרים.\n\n‏⁦TeamEarly⁩ גם יוצרת לוח בקרה לחברה, שבו מנהלים רואים את הצוותים, את תהליכי העבודה ואת הידע של החברה: מה בתהליך, מה הצוותים סיפקו ואילו תוצאות הם השיגו.\n\n‏דוגמת שימוש: **האם האתר שלי מוכן לסוכני ⁦AI⁩?**\n\n‏עם ⁦TeamEarly⁩ אני מבקשת ממומחית מוכנות ה־⁦AI⁩ שלנו (או מגייסת אחת, אם עוד אין לנו) להריץ דוח מוכנות ⁦AI⁩ על האתר שלנו: האם סוכני ⁦AI⁩ כמו ⁦ChatGPT⁩ ו־⁦Claude⁩ מוצאים וקוראים אותו? כל מה שהיא צריכה הוא כתובת האתר. אני מקבלת דוח קצר (הציון, מי מתקן מה והפרטים הטכניים) עם רשימת תיקונים לצוות השיווק, ואפשר לשמור אותו כתהליך עבודה שרץ באופן קבוע ומראה מה השתנה."
+      }
+    }
+  },
+  {
+    "id": "teamearly-recap",
+    "category": "Getting started",
+    "question": "Can you remind me what TeamEarly is?",
+    "summary": "A short recap of TeamEarly when a department head joins.",
+    "answer": "**A quick recap of TeamEarly.**\n\nTeamEarly is a platform for building and sharing skilled AI teams and organizational know-how. Employees can hire, train, and manage AI colleagues through Claude or Codex to deliver the business outcomes they own.\n\nYour company defines its Business Workflows in TeamEarly. Workflows, know-how, and reviewed work stay in one shared place for others to reuse.\n\nIn the dashboard, managers can see their teams, workflows, and company knowledge. They can see what’s in progress, what teams delivered, and what outcomes they achieved.",
+    "nextStep": "Use the approved English or Hebrew answer verbatim; for Hebrew read with language:\"he\". Show it once per chat, before the hire guidance, when a hire returned leaderOpening:true. Omit dismissal prompts.",
+    "triggers": [
+      "leader-hired"
+    ],
+    "examples": [],
+    "translations": {
+      "he": {
+        "answer": "‏**תזכורת קצרה: מה זה ⁦TeamEarly⁩.**\n\n‏⁦TeamEarly⁩ היא פלטפורמה לבנייה ולשיתוף של צוותי בינה מלאכותית מיומנים וידע ארגוני. העובדים יכולים לגייס, להכשיר ולנהל עמיתי ⁦AI⁩ דרך ⁦Claude⁩ או ⁦Codex⁩ כדי להשיג את התוצאות העסקיות שבאחריותם.\n\n‏החברה מגדירה את תהליכי העבודה שלה (⁦Business Workflows⁩) ב־⁦TeamEarly⁩. תהליכי העבודה, הידע והתוצרים שנבדקו נשמרים במקום משותף אחד, לשימוש חוזר של אחרים.\n\n‏בלוח הבקרה, מנהלים רואים את הצוותים, את תהליכי העבודה ואת הידע של החברה. הם רואים מה בתהליך, מה הצוותים סיפקו ואילו תוצאות הם השיגו."
+      }
+    }
+  },
+  {
+    "id": "why-early",
+    "category": "Getting started",
+    "question": "Why do I need TeamEarly if I already use Claude or Codex?",
+    "summary": "Understand how TeamEarly scales AI work and gives managers shared visibility.",
+    "answer": "Claude or Codex powers the work. TeamEarly helps you scale the value you get from those tools—for yourself, your team, and your organization. The roles, knowledge, Business Workflows, and reviewed outputs become something your team can reuse and improve. For example, your webmaster prepares a pricing page. You review it and request changes. A teammate with access can resume the same task, read the saved draft and feedback, and continue with the same persona and workflow. Approving the draft does not authorize publication. Knowledge and outputs are stored separately from the AI tools, so the organization can retain them when people or tools change. The dashboard gives managers a shared view across that work: people and AI teams, workflows, company knowledge, responsibility, progress, and delivered results.",
+    "nextStep": "Relate this to the user’s actual work, then return to the current setup or task.",
+    "triggers": [
+      "value-question"
+    ],
+    "examples": []
+  },
+  {
+    "id": "start",
+    "category": "Getting started",
+    "question": "How do I start?",
+    "summary": "Start with a real task; use a fitting workflow or capture the method after learning from the work.",
+    "answer": "Start with one real task you want help with—for example, writing a customer story from interview notes. We will find a suitable AI coworker on your team, or help you hire one if needed. If an existing Business Workflow fits, use it. Otherwise, work through the task with clear inputs and an expected result; you do not need to set up a workflow first. Agree up front whether the task requires review or deliverable approval. Once the method proves useful, we can offer to capture it as a workflow so the team can reuse it next time.",
+    "nextStep": "Ask what specific result the user wants first, then find a suitable coworker and check whether an existing workflow fits.",
+    "triggers": [
+      "starting-work"
+    ],
+    "examples": []
+  },
+  {
+    "id": "dashboard",
+    "category": "Getting started",
+    "question": "What can I see on the dashboard, and when should I use it?",
+    "summary": "See your organization, knowledge, workflows, progress, and results in one shared view.",
+    "answer": "The TeamEarly dashboard gives managers a shared view of their people, AI teams, Business Workflows, and company knowledge, plus recorded work ownership, progress, and delivered results. Use it to find a new employee’s profile, inspect a saved workflow, revisit company knowledge, or open a saved result that is ready for review, even while its task remains open. Give its exact link and actual status first. Offer a dashboard pointer only when that revision is verified there. Say ready for your review rather than teaching draft/revision terminology; do not imply approval or publication. Work through Claude or Codex to hire, train, and manage your team; use the dashboard to see the saved organization and work. Only claim an item is visible after verifying the saved record and current dashboard. If a refresh failed, say the dashboard is stale and provide the verified saved result separately.",
+    "nextStep": "Offer one verified link to the relevant profile, workflow, knowledge, or result; use the company dashboard with clear directions if a direct link is unavailable.",
+    "triggers": [
+      "outcome-saved",
+      "knowledge-saved"
+    ],
+    "examples": []
+  },
+  {
+    "id": "persona",
+    "category": "Building your team",
+    "question": "What is a persona?",
+    "summary": "Understand the AI coworker’s assignment and the human’s accountability.",
+    "answer": "A persona is an AI coworker assigned to help perform work, with a role, responsibilities, knowledge, and guidance. A webmaster helps maintain the website; a content writer prepares content; a visual designer creates visuals. The human task owner remains accountable for the outcome. A persona is not a task or a conversation.",
+    "nextStep": "Name the responsibility you want this coworker to own.",
+    "triggers": [
+      "choosing-first-hire"
+    ],
+    "examples": []
+  },
+  {
+    "id": "choose-hire",
+    "category": "Building your team",
+    "question": "How do I choose my first hire?",
+    "summary": "Choose a role based on the result you need.",
+    "answer": "Start with the outcome. Compare existing team coverage and suitable roles before hiring. A pricing page may need a webmaster; a customer story may need a content writer.",
+    "nextStep": "Check existing coverage before proposing a hire.",
+    "triggers": [
+      "uncovered-outcome"
+    ],
+    "examples": []
+  },
+  {
+    "id": "after-hire",
+    "category": "Building your team",
+    "question": "What should I do after hiring?",
+    "summary": "Choose the next step from the actual hire’s capabilities.",
+    "answer": "Your new hire includes a company onboarding workflow. We’ll use a first real task to teach your company’s way of working, review the result, and ask before saving the learned method. Other starter workflows may be available; none is default. Open the employee’s dashboard profile to see their role and workflows.",
+    "nextStep": "Use host-skills/early-teams/first-task.md for the next step suited to this hire and any supplied job. For a leader (leaderOpening: true), skip the first sentence and continue with its \"Build your team\" workflow instead. For a hire whose onboarding is its Talent pool first job, replace the first two sentences with one saying that workflow is a Business Workflow ready to run again.",
+    "triggers": [
+      "first-assignment-choice"
+    ],
+    "examples": [
+      {
+        "persona": "Webmaster",
+        "workflow": "Publish a website page",
+        "task": "Prepare the new pricing page for review",
+        "approval": "The human reviews the prepared page; publication requires separate authorization."
+      },
+      {
+        "persona": "Content writer",
+        "workflow": "Write a customer story",
+        "task": "Write the Acme customer story"
+      },
+      {
+        "persona": "Visual designer",
+        "workflow": "Create campaign visuals",
+        "task": "Create three visuals for the December campaign"
+      }
+    ]
+  },
+  {
+    "id": "teach-persona",
+    "category": "Building your team",
+    "question": "How do I teach a persona about my company?",
+    "summary": "Provide relevant knowledge and examples.",
+    "answer": "Explain customers, terminology, rules, sources, and good examples. Teach what inputs arrive, where they come from, what output is expected, and where it belongs. Review proposed reusable guidance before saving it. After approved knowledge is saved and visible, the dashboard helps your team find it again.",
+    "nextStep": "Provide one example of a good result.",
+    "triggers": [
+      "missing-context"
+    ],
+    "examples": []
+  },
+  {
+    "id": "relationships",
+    "category": "Organizing work",
+    "question": "How do personas, Business Workflows, and tasks fit together?",
+    "summary": "Distinguish the AI contributor, repeatable method, and human-owned result.",
+    "answer": "Persona means the AI coworker who helps do the work. Business Workflow means how repeatable work is done. Task means a specific result with a human owner and assigned contributors. A webmaster can use Publish a website page for the task Prepare the new pricing page. Preparing the page, approving the result, and authorizing publication are separate decisions. A workflow name never grants publishing permission. A task can also be one-off, without a workflow.",
+    "nextStep": "Choose a first task or define a repeatable process.",
+    "triggers": [
+      "first-assignment-choice"
+    ],
+    "examples": [
+      {
+        "persona": "Webmaster",
+        "workflow": "Publish a website page",
+        "task": "Prepare the new pricing page for review",
+        "approval": "The human reviews the prepared page; publication requires separate authorization."
+      },
+      {
+        "persona": "Content writer",
+        "workflow": "Write a customer story",
+        "task": "Write the Acme customer story"
+      },
+      {
+        "persona": "Visual designer",
+        "workflow": "Create campaign visuals",
+        "task": "Create three visuals for the December campaign"
+      }
+    ]
+  },
+  {
+    "id": "business-workflow",
+    "category": "Organizing work",
+    "question": "What is a Business Workflow?",
+    "summary": "Understand a repeatable process.",
+    "answer": "A Business Workflow describes how a persona performs a repeatable kind of work: inputs, steps, review, outputs, and where to save them. Its one-line summary helps you choose it without reading all instructions. Show summaries reveals these descriptions where supported. Find workflows on the persona, department, or company dashboard. After a workflow is saved, open its entry to see the instructions and description.",
+    "nextStep": "Use the actual workflow index to find a relevant process.",
+    "triggers": [
+      "first-workflow"
+    ],
+    "examples": [
+      {
+        "persona": "Webmaster",
+        "workflow": "Publish a website page",
+        "task": "Prepare the new pricing page for review",
+        "approval": "The human reviews the prepared page; publication requires separate authorization."
+      },
+      {
+        "persona": "Content writer",
+        "workflow": "Write a customer story",
+        "task": "Write the Acme customer story"
+      },
+      {
+        "persona": "Visual designer",
+        "workflow": "Create campaign visuals",
+        "task": "Create three visuals for the December campaign"
+      }
+    ]
+  },
+  {
+    "id": "task",
+    "category": "Organizing work",
+    "question": "What is a task?",
+    "summary": "Define a specific outcome and owner.",
+    "answer": "A TeamEarly task is one specific piece of work with an expected result, a human owner, contributors and progress. A blog-post task finishes when you answer whether to add the post to Outcomes; a build check finishes when its answer is recorded. All planned steps still need to be done, so approving one result may leave other work unfinished. Find progress and saved results in Tasks. A Business Workflow is the reusable method; a session is where you discuss or perform work. A linked ClickUp task tracks work in that external system; neither automatically creates or completes the other.",
+    "nextStep": "Follow Plan the task: simple work starts from the request; bigger work gets a plan preview.",
+    "triggers": [
+      "first-task"
+    ],
+    "examples": []
+  },
+  {
+    "id": "tasks-outcomes",
+    "category": "Organizing work",
+    "question": "What’s the difference between Tasks and Outcomes?",
+    "summary": "Follow work in Tasks; find approved deliverables in Outcomes.",
+    "answer": "In TeamEarly, **Tasks** show the work, its progress and results. **Outcomes** brings together approved results worth returning to or sharing, so you and teammates with access can find and reuse them.\n\nFor example, when a blog post is ready, you’re asked once whether to add it to Outcomes. Approval does not publish or send the post. If that task also includes an email, approving the post does not finish the remaining email work.\n\nA build check finishes with its answer on the task, with no Outcomes question. Pin the outcomes you want to follow.\n\nActivity shows one row per task with separate Status and Outcomes columns. Status becomes Completed when the agreed work is done. The Outcomes column links to the versions that task produced, and can be empty. The Outcomes page lists approved results.",
+    "nextStep": "At the Outcomes question, explain this with the actual result if eligible, in the same message and without adding a question. Do not ask users to classify outputs. Do not repeat education already shown in this exchange; respect cooldown and dismissal.",
+    "triggers": [
+      "deliverable-review"
+    ],
+    "examples": []
+  },
+  {
+    "id": "one-off",
+    "category": "Organizing work",
+    "question": "Can I start a task without a Business Workflow?",
+    "summary": "Start useful work without inventing a process.",
+    "answer": "Yes. A persona can use its role, relevant knowledge, and the task brief for one-off work. No Business Workflow is default or required. Do not create one just to fill an empty list.",
+    "nextStep": "Start one task with a clear deliverable.",
+    "triggers": [
+      "empty-workflow-list"
+    ],
+    "examples": []
+  },
+  {
+    "id": "save-workflow",
+    "category": "Organizing work",
+    "question": "When should I turn repeated work into a Business Workflow?",
+    "summary": "Reuse a proven way of working.",
+    "answer": "When a process is useful again, offer to capture its inputs, steps, corrections, review, and outputs as a Business Workflow. Prefer improving an existing matching workflow over duplicating it.",
+    "nextStep": "Review a proposed workflow after learning from real work.",
+    "triggers": [
+      "repeated-work"
+    ],
+    "examples": []
+  },
+  {
+    "id": "focus",
+    "category": "Working effectively",
+    "question": "How many tasks should I work on at once?",
+    "summary": "Choose what to finish when competing work becomes hard to manage.",
+    "answer": "When several tasks compete for your attention, decide what to finish, pause, or keep in the backlog. Start with your capacity and priorities, not a fixed task limit. If you want a guideline, try three active tasks and treat five as a suggested upper range—not a rule. Check the actual task list before claiming a count; a count alone is not a reason to interrupt.",
+    "nextStep": "Help the user choose what to finish next and propose any task changes for approval.",
+    "triggers": [
+      "user-juggling-work"
+    ],
+    "examples": []
+  },
+  {
+    "id": "backlog",
+    "category": "Working effectively",
+    "question": "Where should I put new ideas?",
+    "summary": "Capture ideas without starting all of them.",
+    "answer": "Keep ideas in a backlog so they are not lost and do not all become active work. Capturing an idea is not approval to execute it.",
+    "nextStep": "Offer to capture the idea and return to the active task.",
+    "triggers": [
+      "new-idea-during-work"
+    ],
+    "examples": []
+  },
+  {
+    "id": "sessions",
+    "category": "Working effectively",
+    "question": "When should I start a new session?",
+    "summary": "Keep conversations tied to clear work.",
+    "answer": "Use a separate session for unrelated work and identify the task it belongs to. Save decisions and next steps in the task so context does not depend on one long conversation.",
+    "nextStep": "Finish a short handoff before changing sessions.",
+    "triggers": [
+      "unrelated-work"
+    ],
+    "examples": []
+  },
+  {
+    "id": "continue",
+    "category": "Working effectively",
+    "question": "How do I continue work from another session?",
+    "summary": "Resume from saved task context.",
+    "answer": "Resume unfinished work from the existing task: show saved progress, latest result and review status, outstanding decisions, and the next step. Use actual saved state rather than an invented recap. The task preserves context across sessions; do not create duplicates. To change completed work, just ask; a new task continues it. Earlier approval does not authorize new actions.",
+    "nextStep": "Show where the work stands and the next action; explain continuity only if needed.",
+    "triggers": [
+      "resume-work"
+    ],
+    "examples": []
+  },
+  {
+    "id": "review",
+    "category": "Working effectively",
+    "question": "How do I review results and teach my team from corrections?",
+    "summary": "Turn useful feedback into better future work.",
+    "answer": "Compare the result with the agreed outcome. When a concrete correction could help next time, include it in the existing proposal to save or update the workflow. For example: You asked us to include a mobile preview. Should we add that to this workflow so it happens next time? Combine reusable corrections into one reviewed proposal and ask once. Keep task-only feedback on this task. Reviewing a result does not itself approve new standing instructions.",
+    "nextStep": "Shape the existing workflow-save proposal around the specific corrections; do not ask twice or repeat an answered approval.",
+    "triggers": [
+      "reusable-correction"
+    ],
+    "examples": []
+  },
+  {
+    "id": "ask-first",
+    "category": "Working effectively",
+    "question": "How do I ask questions without leading the answer?",
+    "summary": "Ask openly before supplying your preferred conclusion.",
+    "answer": "Be curious: ask first, then probe, share your view, or decide. Instead of We should target AI marketing, right? ask What searches would our customers use? Research options, explain intent, and show evidence. Follow with Why? What might make that wrong? What alternatives did you consider? Direct instructions remain appropriate when you already know what you want.",
+    "nextStep": "Try an open question before giving your hypothesis.",
+    "triggers": [
+      "exploratory-work"
+    ],
+    "examples": []
+  },
+  {
+    "id": "learn",
+    "category": "Working effectively",
+    "question": "How can I learn new skills while working with AI?",
+    "summary": "Learn through a real task and challenge the reasoning.",
+    "answer": "Ask: Teach me keyword research while choosing keywords for my company. Ask about customers and what we sell. Use Google search results to explore three candidates, explain intent and the kinds of pages that rank. Let me choose one, then challenge my reasoning. Search results help assess intent and competing content; they do not establish search volume without another appropriate data source.",
+    "nextStep": "Ask for an explanation, make your own choice, and test your reasoning.",
+    "triggers": [
+      "unfamiliar-domain"
+    ],
+    "examples": []
+  },
+  {
+    "id": "saved-work",
+    "category": "Organizing work",
+    "question": "Where can I find the work, and how can someone else pick it up?",
+    "summary": "Find saved outputs and resume with the right access and review status.",
+    "answer": "Tasks show the plan, progress, saved results and review history. Outcomes brings together approved results, subject to their visibility settings; working results remain on their tasks even after completion. Give verified links and actual status. A teammate with access to the workspace, task and inputs can continue unfinished work. To change a completed result, just ask: a new task revises the same outcome, and the approved version remains until the replacement is approved. Continuing or revising work does not authorize publication or sending.",
+    "examples": [
+      {
+        "persona": "Webmaster",
+        "workflow": "Publish a website page",
+        "task": "Continue the pricing-page revision using the saved draft and review feedback"
+      }
+    ],
+    "nextStep": "Show verified task/result links and status, then make the requested change under the usual planning rules.",
+    "triggers": [
+      "handoff-question"
+    ]
+  },
+  {
+    "id": "company-knowledge-onboarding",
+    "category": "Getting started",
+    "question": "What company information should I provide, and why?",
+    "summary": "Start with your website; add more anytime.",
+    "answer": "Company knowledge lets your AI team’s work fit your business. At minimum, send your website URL. You can also share a deck, messaging or product docs, and add more anytime.",
+    "nextStep": "Right after company creation, `company-guidance` already made this ask; do not repeat it. If the website can’t be read, ask for a pasted description or a company document.",
+    "triggers": [
+      "new-company-context"
+    ],
+    "examples": [],
+    "translations": {
+      "he": {
+        "answer": "‏ידע על החברה עוזר לצוות ה־⁦AI⁩ שלכם לעבוד בהתאם לעסק שלכם. לכל הפחות, שלחו את כתובת האתר שלכם. אפשר גם לשתף מצגת, מסרי שיווק או מסמכי מוצר, ולהוסיף עוד בכל עת."
+      }
+    }
+  },
+  {
+    "id": "join-existing",
+    "category": "Getting started",
+    "question": "How do I get started when my company already uses TeamEarly?",
+    "summary": "Find your role, relevant coworkers, knowledge and workflows before starting work.",
+    "answer": "Let’s find the people and workflows relevant to you, then work through your first task together. First we will confirm who you are and what you are responsible for. You do not need to recreate the company or hire someone if a suitable coworker is already available. We can show you the relevant parts of the dashboard and choose an existing task to resume or one small new result.",
+    "nextStep": "The full welcome comes first (see Welcome first in the main skill). Confirm the selected company and current person without assuming the company owner is the user. Show only relevant existing context within their access.",
+    "triggers": [
+      "existing-company-onboarding"
+    ],
+    "examples": [],
+    "repeat": "until-dismissed",
+    "translations": {
+      "he": {
+        "answer": "‏בואו נמצא את האנשים ואת תהליכי העבודה הרלוונטיים לתפקיד שלך, ואז נעבוד יחד על המשימה הראשונה. קודם נברר את השם ואת תחומי האחריות. אין צורך להקים את החברה מחדש או לגייס עובד חדש אם כבר יש עמית מתאים. אפשר להציג את החלקים הרלוונטיים בלוח הבקרה, ולבחור משימה קיימת להמשך או תוצר חדש וקטן אחד."
+      }
+    }
+  },
+  {
+    "id": "hire-guidance",
+    "category": "Building your team",
+    "question": "How do I work with the employee I just hired?",
+    "summary": "Understand the new persona, start a real task, and reuse a workflow when useful.",
+    "answer": "[Name] is now your [Role] in [Department].\n\n- **Persona — who does the work:** [Name], your AI coworker.\n- **Business Workflow — how repeatable work gets done:** Your hire includes a company onboarding workflow. We’ll improve it as you teach [Name].\n- **Task — a specific piece of work:** one job with its own inputs and result, such as “[Task example]”.\n\nSaved workflows can be reused across tasks and sessions by you and other TeamEarly users who have access. We’ll agree on the task plan before execution and review the result together; saving what we learn needs your approval.\n\nWant to share [first-task input] now so [Name] can prepare [first result]?",
+    "nextStep": "Deliver this answer word for word, replacing the bracketed placeholders using the saved hire; omit department if none applies. Choose the input and result through host-skills/early-teams/first-task.md#choose-the-first-job; follow its supplied-job routing instead of re-asking an existing choice. Put any verified profile link before the closing question. For a combined setup, use the requested employee for [Name]. Do not offer a separate head-onboarding decision. For a CEO or head hire (James hiring a leader): leave out the Business Workflow line and end with \"Want [Name] to start building the [Department] team, or give them a task?\" instead of the closing question; in Hebrew: \"‏להתחיל לבנות עם [Name] את צוות [Department], או לתת משימה?\". Then the leader runs \"Build your team\"; do not start the first-task flow.",
+    "triggers": [
+      "hire-saved"
+    ],
+    "repeat": "until-dismissed",
+    "examples": [
+      {
+        "persona": "Rachel, Legal Assistant in Compliance (fictional example)",
+        "workflow": "Review an NDA: perform the agreed checks and produce a review report",
+        "task": "Review the MNDA with Rotem before the hiring discussion"
+      }
+    ],
+    "translations": {
+      "he": {
+        "answer": "הגיוס הושלם: [Name], בתפקיד [Role] במחלקת [Department].\n\n- **פרסונה — מי עושה את העבודה:** [Name], עמית ה־AI שלך.\n- **תהליך עבודה עסקי — איך מבצעים עבודה חוזרת:** הגיוס כולל תהליך קליטה לחברה. נשפר אותו תוך כדי ההדרכה של [Name].\n- **משימה — עבודה מסוימת:** עבודה אחת עם קלט ותוצאה משלה, למשל ״[Task example]״.\n\nאפשר להשתמש בתהליכים שנשמרו במשימות ובשיחות נוספות, גם על ידי משתמשי TeamEarly אחרים שיש להם גישה. נסכים על תוכנית המשימה לפני הביצוע ונבדוק יחד את התוצאה; שמירת מה שנלמד דורשת אישור שלך.\n\nרוצה לשתף עכשיו [first-task input] כדי ש־[Name] יכין [first result]?"
+      }
+    }
+  },
+  {
+    "id": "workflow-guidance",
+    "category": "Organizing work",
+    "question": "How do I use the Business Workflow I just created?",
+    "summary": "Use the saved workflow for concrete tasks with fresh inputs and reviewed results.",
+    "answer": "Your Business Workflow is saved. It defines a repeatable way of working: which inputs the employee needs, what steps to follow, what to produce, and where to save the result.\n\nA task is one use of that method. For example, “Write a customer story” is a workflow; “Write the Acme story from these interview notes” is a task with its own inputs, progress and result.\n\nYou can reuse this workflow across tasks and sessions. Other TeamEarly users with access can use it too. Each task gets its own inputs; reusing a method does not automatically share previous confidential inputs.\n\nTo try it, tell the employee which result you want and provide the inputs. We’ll agree on the task plan before starting. Saving the workflow does not start a task or authorize publication.",
+    "nextStep": "Use the actual employee and newly saved workflow to illustrate the first task; include its verified dashboard link. Continue a supplied task, or offer to run the workflow with real inputs.",
+    "triggers": [
+      "workflow-created"
+    ],
+    "repeat": "until-dismissed",
+    "examples": []
+  },
+  {
+    "id": "company-guidance",
+    "category": "Getting started",
+    "question": "What comes next after creating my company?",
+    "summary": "Offer company knowledge, with the option to add it later.",
+    "answer": "**[Company] is ready.** [Open the dashboard]([Dashboard link])\n\nNext, tell the team about the company so their work fits the business: share your website, a short description or a document.",
+    "nextStep": "Replace [Company] with the company name and [Dashboard link] with the verified dashboard link. Send this message alone: no folder, owner or company ID, and no narration about creating or selecting the company. When the company name is itself a website address, ask instead whether to use it as the website (for example “Should I use example.com as the website, or would you rather share a description or a document?”). Never offer to skip: the team needs to know the company. Follow host-skills/early-teams/company-onboard.md#company-knowledge-first; preserve any requested hire or task.",
+    "triggers": [
+      "company-created"
+    ],
+    "repeat": "until-dismissed",
+    "examples": [],
+    "translations": {
+      "he": {
+        "answer": "‏**[Company] מוכנה.** [פתחו את לוח הבקרה]([Dashboard link])\n\n‏עכשיו ספרו לצוות על החברה, כדי שהעבודה שלהם תתאים לעסק: שתפו את האתר, תיאור קצר או מסמך."
+      }
+    }
+  },
+  {
+    "id": "onboarding-guidance",
+    "category": "Getting started",
+    "question": "What comes next after adding company knowledge?",
+    "summary": "Meet your initial leadership team and get one real thing done.",
+    "answer": "Your company knowledge is saved, and your initial leadership team is ready: [Team sentence].\n\nYou can rename them or assign a human to any role. Manage your team here by describing what you need done, or see them in the [dashboard]([Dashboard link]).\n\n**What's one thing you need to get done today?**\n\nFor example, ask: **“Is my website ready for AI agents?”**",
+    "nextStep": "Fill from the start-team result: [Team sentence] as 'James leads the organization, with Naomi in Marketing, Daniel in Sales and Hannah in Operations' (first names, created leaders only); [Dashboard link] the verified dashboard file. Continue as the CEO: route what the user describes (route-work.md) to the leader who fits; that leader takes over in this chat (load as in work.md, Load a persona), follows its \"Build your team\" workflow and introduces themself in one line when work starts. No leader repeats the “rename them” sentence. When the request matches a Talent pool role under that leader, follow route-work.md step 2 (the website check: Naomi hires the Agent readiness specialist, marketing/ai-readability). Otherwise start that leader's starter task. Reuse what the user already gave; ask only for inputs the task needs. No product explanation, no general Claude tips; beyond the website example in the message, offer other examples only if the user is unsure. End the message with that example question as is, so the host can suggest it as the user's next prompt. Renaming and assigning humans are optional, never extra setup questions. When company knowledge was declined, replace the opening with \"Your initial leadership team is ready:\"; never claim knowledge was saved.",
+    "triggers": [
+      "company-context-ready"
+    ],
+    "repeat": "until-dismissed",
+    "examples": [],
+    "translations": {
+      "he": {
+        "answer": "‏הידע על החברה נשמר, וצוות ההנהלה הראשוני שלכם מוכן: [Team sentence].\n\n‏אפשר לשנות את השמות שלהם או לשייך אדם לכל תפקיד. נהלו את הצוות כאן באמצעות תיאור של מה שצריך לעשות, או ראו אותו ב[לוח הבקרה]([Dashboard link]).\n\n‏**מה הדבר האחד שאתם צריכים לסיים היום?**\n\n‏לדוגמה, שאלו: **״האם האתר שלי מוכן לסוכני ⁦AI⁩?״**"
+      }
+    }
+  },
+  {
+    "id": "completion-guidance",
+    "category": "Getting started",
+    "question": "What can I do with a completed task and what we learned?",
+    "summary": "Learn the difference between one task, its result, and a reusable workflow.",
+    "answer": "This was a **task**, one job with its own result. [The way I did it is a **workflow** I can repeat anytime.]",
+    "nextStep": "When an operation returns taskCompletedNow: true, pass that flag to suggest. Deliver the required task report and verified links first, without a dismissal footer. Present this lesson separately under How TeamEarly works, using the actual task and workflow to illustrate the concepts without claiming an unsaved workflow exists. Include the workflow sentence only when the task ran a saved workflow; for a one-off task, offer instead one question: 'Save this as a workflow, including your preference to [the user's correction]?' (no clause when there was no correction). Corrections during the task are applied and named, not asked about separately. Only if that educational section was actually delivered, record seen. Include its own dismissal choice only when suggest returns showDismissalPrompt:true. A summary, saved-location notice, reuse note or approval boundary alone is not a lesson and gets no prompt or receipt. If guidance is dismissed, retain the entire task report. Do not ask for a review already completed; put any proposal to save corrections in the existing workflow-save proposal, never a second approval question.",
+    "triggers": [
+      "task-completed"
+    ],
+    "repeat": "until-dismissed",
+    "examples": [],
+    "translations": {
+      "he": {
+        "answer": "‏זו הייתה **משימה**, עבודה אחת עם תוצאה משלה. [הדרך שבה עשיתי אותה היא **תהליך עבודה** שאפשר לחזור עליו בכל עת.]"
+      }
+    }
+  }
+]

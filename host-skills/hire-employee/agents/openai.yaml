@@ -1,0 +1,7 @@
+interface:
+  display_name: "Hire Employee"
+  short_description: "Hire into your company workspace"
+  default_prompt: "Show who already covers the work and matching roles. Show where the hire could sit, then let me choose and review before saving."
+
+policy:
+  allow_implicit_invocation: false

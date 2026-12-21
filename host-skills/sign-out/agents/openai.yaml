@@ -1,0 +1,7 @@
+interface:
+  display_name: "Sign Out of Early"
+  short_description: "Disconnect TeamEarly from Early"
+  default_prompt: "Sign TeamEarly out of my Early account."
+
+policy:
+  allow_implicit_invocation: false

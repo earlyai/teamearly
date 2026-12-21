@@ -1,0 +1,7 @@
+interface:
+  display_name: "Department"
+  short_description: "Manage and onboard a department"
+  default_prompt: "Help me view, create, update, onboard, or join a department."
+
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,7 @@
+interface:
+  display_name: "Company Workspace"
+  short_description: "Inspect or select a workspace"
+  default_prompt: "Show my active and default TeamEarly workspace without changing either."
+
+policy:
+  allow_implicit_invocation: false

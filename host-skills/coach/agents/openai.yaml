@@ -1,0 +1,7 @@
+interface:
+  display_name: "TeamEarly Coach"
+  short_description: "Learn TeamEarly and improve how you work with AI"
+  default_prompt: "Help me understand TeamEarly and choose useful guidance for my current work."
+
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,7 @@
+interface:
+  display_name: "Start or Resume Work"
+  short_description: "Plan, review, or resume a task"
+  default_prompt: "Show my saved tasks and help me start or resume one."
+
+policy:
+  allow_implicit_invocation: false

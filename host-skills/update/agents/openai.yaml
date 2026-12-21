@@ -1,0 +1,7 @@
+interface:
+  display_name: "Update TeamEarly"
+  short_description: "Update TeamEarly to the newest build"
+  default_prompt: "Update TeamEarly to the newest build."
+
+policy:
+  allow_implicit_invocation: false

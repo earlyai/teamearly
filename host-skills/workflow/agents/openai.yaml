@@ -1,0 +1,7 @@
+interface:
+  display_name: "Business Workflows"
+  short_description: "List, view, add, edit or remove a persona workflow"
+  default_prompt: "List, view, add, edit or remove a persona workflow in my selected workspace."
+
+policy:
+  allow_implicit_invocation: false

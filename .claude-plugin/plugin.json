@@ -1,0 +1,10 @@
+{
+  "name": "teamearly",
+  "description": "Hire and manage AI employees for your company with your Early account. After installing, start a new session and say \"Sign me in to TeamEarly\".",
+  "author": {
+    "name": "Early Technologies"
+  },
+  "license": "LicenseRef-Proprietary",
+  "homepage": "https://github.com/earlyai/teamearly",
+  "repository": "https://github.com/earlyai/teamearly"
+}

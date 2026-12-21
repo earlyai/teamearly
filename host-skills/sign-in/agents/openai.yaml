@@ -1,0 +1,7 @@
+interface:
+  display_name: "Sign In to Early"
+  short_description: "Connect TeamEarly to your Early account"
+  default_prompt: "Sign TeamEarly in to my Early account."
+
+policy:
+  allow_implicit_invocation: false

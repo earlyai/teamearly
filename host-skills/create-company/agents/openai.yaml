@@ -1,0 +1,7 @@
+interface:
+  display_name: "Create Company"
+  short_description: "Set up a local company workspace"
+  default_prompt: "Walk me through a new company workspace and preview it before creating anything."
+
+policy:
+  allow_implicit_invocation: false

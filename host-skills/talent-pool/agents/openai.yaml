@@ -1,0 +1,7 @@
+interface:
+  display_name: "Talent Pool"
+  short_description: "View the Talent pool"
+  default_prompt: "Show the TeamEarly Talent pool roles in use."
+
+policy:
+  allow_implicit_invocation: false

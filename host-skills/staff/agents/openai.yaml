@@ -1,0 +1,7 @@
+interface:
+  display_name: "Manage Staff"
+  short_description: "Hire, rename or retire an AI employee"
+  default_prompt: "Manage staff in the selected company. Preview changes before saving."
+
+policy:
+  allow_implicit_invocation: false

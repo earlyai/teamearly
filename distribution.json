@@ -1,0 +1,5 @@
+{
+  "repository": "earlyai/teamearly",
+  "ref": "main",
+  "manifest": ".claude-plugin/marketplace.json"
+}

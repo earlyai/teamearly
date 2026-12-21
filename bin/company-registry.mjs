@@ -1,0 +1,173 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {absolute, LEGACY_LOCK_GRACE_MS, readConfig, replaceFile, requireThat, withRecoverableLock} from './store.mjs';
+import {coach} from './coach.mjs';
+
+const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const realPath=value=>{try{return fs.realpathSync(value);}catch{return path.resolve(value);}};
+const samePath=(a,b)=>{
+  try{return fs.realpathSync(a)===fs.realpathSync(b);}catch{return path.resolve(a)===path.resolve(b);}
+};
+
+export function withCompanyConfigLock(config, callback) {
+  const directory = path.dirname(config);
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  // The config folder is on this computer already, so its lock stays beside it.
+  return withRecoverableLock(path.join(fs.realpathSync(directory), 'companies.lock'), callback, LEGACY_LOCK_GRACE_MS);
+}
+
+function onboardingHandoff(companyId, route, nextStep) {
+  return {
+    onboarding: { route, nextStep },
+    freshSessionPrompt: `Use TeamEarly to open company ${companyId} from my registered companies. ` +
+      `Continue Coach onboarding on the ${route} route at ${nextStep}.`,
+  };
+}
+
+// Registry and launcher belong to this local account, never to a company workspace.
+/** The approved welcome: when `include` is true, coaching is on, it was not dismissed, and it was
+ * never shown, or `again` (creating another company) and it was not shown in the last hour, so one
+ * creation's previews show it once. Returning it records it as shown. */
+const welcomeAgainAfterMs=60*60*1000;
+function eligibleWelcome(include, language, again=false) {
+  if (!include) return {};
+  try {
+    const preferences=coach({action:'preferences'});
+    const topic=preferences.topics.find(item=>item.id==='welcome');
+    const shown=topic?.lastShownAt;
+    const recent=shown!==undefined && (!again || Date.now()-shown<welcomeAgainAfterMs);
+    if (preferences.disabled || topic?.dismissed || recent) return {};
+    const welcome=coach({action:'read',id:'welcome',...(language?{language}:{})}).answer;
+    // A blocked settings folder (e.g. Codex's sandbox) must not cost the newcomer their welcome.
+    try {coach({action:'seen',ids:['welcome'],confirm:true});} catch {}
+    return {welcome};
+  } catch {
+    return {};
+  }
+}
+
+export function companyOperation(args,{config,confirmed,openWorkspace,createCompany,personNamed,personWithId}) {
+  const action=args.action??'list';
+  requireThat(['list','add','join','use','open'].includes(action),'Use company list, add, join, use or open');
+  for(const field of ['makeDefault','replacePath']) requireThat(args[field]===undefined || typeof args[field]==='boolean',field+' must be boolean');
+  requireThat(args.language===undefined || args.language==='he','language must be he when given');
+  function registry() {
+    const settings=readConfig(config);
+    requireThat(settings.companies===undefined || Array.isArray(settings.companies),'Invalid company registry');
+    const companies=(settings.companies??[]).map(entry=>{
+      requireThat(entry && typeof entry.id==='string' && typeof entry.name==='string' && path.isAbsolute(entry.workspace??''),'Invalid company registration');
+      return {...entry};
+    });
+    requireThat(new Set(companies.map(c=>c.id)).size===companies.length,'Duplicate company IDs in registry');
+    if(settings.defaultWorkspace && !companies.some(c=>samePath(c.workspace,settings.defaultWorkspace))) {
+      try {
+        const {company,data}=openWorkspace(settings.defaultWorkspace);
+        if(!companies.some(c=>c.id===company.id)) companies.push({id:company.id,name:company.name,workspace:data.root});
+      } catch { /* Preserve an inaccessible legacy default without selecting another company. */ }
+    }
+    return {settings,companies};
+  }
+  function inspect(entry) {
+    try {
+      const {company,data}=openWorkspace(entry.workspace);
+      requireThat(company.id===entry.id,'Company ID at the registered path changed');
+      const dashboard=path.join(data.root,'dashboard','index.html');
+      let dashboardUrl=null;
+      try {fs.accessSync(dashboard,fs.constants.R_OK); if(fs.statSync(dashboard).isFile()) dashboardUrl=pathToFileURL(dashboard).href;}catch{}
+      return {...entry,name:company.name,status:'available',dashboardUrl};
+    } catch {return {...entry,status:'unavailable',dashboardUrl:null};}
+  }
+  function choose(companies,selector) {
+    requireThat(typeof selector==='string' && selector.trim(),'Supply a company name or ID');
+    const byId=companies.find(c=>c.id===selector);
+    const matches=byId?[byId]:companies.filter(c=>c.name.toLowerCase()===selector.trim().toLowerCase());
+    requireThat(matches.length===1,matches.length?'Company name is ambiguous; select by ID':'Company is not registered; use company join with its accessible path');
+    const entry=inspect(matches[0]);
+    requireThat(entry.status==='available','Company is unavailable or its ID changed; no other company was selected');
+    return entry;
+  }
+  function resultFor(entry) {
+    return {company:{id:entry.id,name:entry.name},workspace:entry.workspace,dashboardUrl:entry.dashboardUrl,
+      ...(entry.dashboardUrl?{}:{dashboardMessage:'No accessible dashboard yet. Refresh it in a session selected for this company.'})};
+  }
+  function launcher(entries) {
+    fs.mkdirSync(path.dirname(config),{recursive:true,mode:0o700});
+    const destination=path.join(path.dirname(config),'companies.html');
+    requireThat(!entries.some(c=>{const relative=path.relative(realPath(c.workspace),realPath(path.dirname(config)));return relative==='' || (!relative.startsWith('..'+path.sep) && relative!=='..' && !path.isAbsolute(relative));}),'Personal launcher must be outside company folders');
+    const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><title>My companies · TeamEarly</title>'+
+      '<style>body{font:16px/1.5 system-ui;background:#f6f7f9;color:#272a2f;max-width:760px;margin:40px auto;padding:20px}h1{font-size:28px}ul{list-style:none;padding:0}li{background:white;border:1px solid #e0e5f1;border-radius:12px;padding:18px;margin:12px 0}a{color:#6547c8}small{display:block;color:#626775;overflow-wrap:anywhere}code{overflow-wrap:anywhere}</style>'+
+      '<h1>My companies</h1><p>Open a dashboard. Your session and default company stay unchanged.</p><ul>'+entries.map(c=>'<li><strong>'+escape(c.name)+'</strong><small>'+escape(c.workspace)+'</small><small>'+escape(c.id)+'</small>'+
+        (c.status==='available' && c.dashboardUrl?'<a href="'+escape(c.dashboardUrl)+'">Open dashboard →</a>':'<span>'+(c.status==='available'?'Dashboard not generated':'Unavailable')+'</span>')+'</li>').join('')+
+      '</ul><details><summary>Manage companies in Claude or Codex</summary><p><code>/teamearly:company add</code></p><p><code>/teamearly:company join &lt;path&gt;</code></p><p><code>/teamearly:company use &lt;company ID&gt;</code> sets the default for new sessions.</p></details></html>';
+    replaceFile(destination,html);
+    return pathToFileURL(destination).href;
+  }
+  function run() {
+    const {settings,companies}=registry();
+    const inspected=companies.map(inspect);
+    const defaultEntry=settings.defaultWorkspace?companies.find(c=>samePath(c.workspace,settings.defaultWorkspace)):undefined;
+    if(action==='list') return {companies:inspected,defaultCompanyId:defaultEntry?.id??null,defaultWorkspace:settings.defaultWorkspace??null};
+    if(action==='open') {
+      if(args.selector) return resultFor(choose(inspected,args.selector));
+      if(inspected.length===1) return resultFor(choose(inspected,inspected[0].id));
+      return {launcherUrl:launcher(inspected),companies:inspected};
+    }
+    if(action==='use') {
+      const entry=choose(inspected,args.selector);
+      if(!confirmed) return {status:'preview',action,before:settings.defaultWorkspace??null,after:entry.workspace,companyId:entry.id};
+      replaceFile(config,JSON.stringify({...settings,companies,defaultCompanyId:entry.id,defaultWorkspace:entry.workspace},null,2)+'\n');
+      return {status:'saved',...resultFor(entry),affects:'new sessions only',freshSessionPrompt:'Use TeamEarly to open company '+entry.id+' from my registered companies. If I’m new to Early, have the Coach help me get started.'};
+    }
+    const filled=field=>typeof args[field]==='string' && args[field].trim();
+    const firstCompany=!companies.length && !settings.defaultWorkspace;
+    if(action==='add' && !confirmed) {
+      // A preview may start with nothing: say what is missing, and bring the welcome along.
+      const missing=['name','ownerName'].filter(field=>!filled(field));
+      if(missing.length) return {...eligibleWelcome(true,args.language,!firstCompany),status:'needs-details',action,missing};
+    }
+    if(action==='join' && !confirmed && !filled('path')) return {...eligibleWelcome(true,args.language),status:'needs-details',action,missing:['path']};
+    const requested=absolute(args.path);
+    if(action==='add') {
+      requireThat(filled('name') && filled('ownerName'),'Supply company name and human owner');
+      requireThat(!fs.existsSync(requested),'Company add requires a new folder; use join for an existing company');
+      // A first company becomes the default without asking.
+      const makeDefault=args.makeDefault??firstCompany;
+      if(!confirmed) return {...eligibleWelcome(true,args.language,!firstCompany),status:'preview',action,name:args.name,ownerName:args.ownerName,path:requested,makeDefault};
+      const created=createCompany({...args,makeDefault:false},requested);
+      const entry={id:created.company.id,name:created.company.name,workspace:created.workspace,humanId:created.owner.id};
+      companies.push(entry);
+      replaceFile(config,JSON.stringify({...settings,companies,...(makeDefault?{defaultWorkspace:entry.workspace,defaultCompanyId:entry.id}:{})},null,2)+'\n');
+      return {...created,status:'saved',savedDefault:makeDefault,...onboardingHandoff(entry.id,'new-company','company-context')};
+    }
+    const {company,data}=openWorkspace(requested);
+    const entry={id:company.id,name:company.name,workspace:data.root};
+    const previous=companies.find(c=>c.id===entry.id);
+    if(previous && !samePath(previous.workspace,entry.workspace)) {
+      requireThat(args.replacePath===true,'This company ID is registered at another path. Review both locations and explicitly set replacePath to relocate it');
+    }
+    if(!confirmed) return {status:'preview',action,company:entry,previousWorkspace:previous?.workspace??null};
+    const next=companies.filter(c=>c.id!==entry.id);
+    requireThat(!next.some(c=>samePath(c.workspace,entry.workspace)),'This path is registered to another company ID');
+    // The person joining, by ID or name, becomes this machine's session human; a join without either keeps the one saved.
+    requireThat(!(filled('humanId') && filled('personName')),'Pass humanId or personName, not both');
+    const humanId=filled('humanId')?personWithId(entry.workspace,args.humanId)
+      :filled('personName')?personNamed(entry.workspace,args.personName):previous?.humanId;
+    if(humanId) entry.humanId=humanId;
+    next.push(entry);
+    const movedDefault=previous && settings.defaultWorkspace && samePath(settings.defaultWorkspace,previous.workspace);
+    replaceFile(config,JSON.stringify({...settings,companies:next,...(movedDefault?{defaultWorkspace:entry.workspace,defaultCompanyId:entry.id}:{})},null,2)+'\n');
+    return {
+      ...eligibleWelcome(true,args.language),
+      status:'saved',
+      ...resultFor(inspect(entry)),
+      registered:true,
+      ...onboardingHandoff(entry.id,'existing-company','company-orientation'),
+    };
+  }
+  if(confirmed && ['add','join','use'].includes(action)) {
+    return withCompanyConfigLock(config,run);
+  }
+  return run();
+}

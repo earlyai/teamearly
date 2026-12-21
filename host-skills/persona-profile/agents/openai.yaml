@@ -1,0 +1,7 @@
+interface:
+  display_name: "Persona Profile"
+  short_description: "View or edit an existing persona profile"
+  default_prompt: "View or edit an existing persona profile in my selected workspace."
+
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,7 @@
+interface:
+  display_name: "Onboard Company"
+  short_description: "Review company or department knowledge"
+  default_prompt: "Show what we know, then help me add or refresh company or department knowledge. Preview the changes before saving."
+
+policy:
+  allow_implicit_invocation: false

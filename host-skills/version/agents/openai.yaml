@@ -1,0 +1,7 @@
+interface:
+  display_name: "Show Plugin Version"
+  short_description: "View the loaded TeamEarly version"
+  default_prompt: "Show the loaded TeamEarly version and bundle path."
+
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,9 @@
+{
+  "serverName": "early-teams",
+  "clientId": "early-teams-plugin",
+  "callbackPort": 53682,
+  "productionMarketplaces": [],
+  "mcpUrls": {
+    "production": "https://api.startearly.ai/mcp"
+  }
+}

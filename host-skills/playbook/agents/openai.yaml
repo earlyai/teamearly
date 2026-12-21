@@ -1,0 +1,7 @@
+interface:
+  display_name: "Business Workflows (deprecated)"
+  short_description: "Deprecated. Use Business Workflows to manage a persona workflow."
+  default_prompt: "List, view, add, edit or remove a persona workflow in my selected workspace."
+
+policy:
+  allow_implicit_invocation: false

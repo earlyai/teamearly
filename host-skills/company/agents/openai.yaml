@@ -1,0 +1,6 @@
+interface:
+  display_name: "Company"
+  short_description: "Manage and switch company workspaces"
+  default_prompt: "Show my registered companies and help me create, join, select or open one."
+policy:
+  allow_implicit_invocation: false

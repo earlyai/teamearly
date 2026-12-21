@@ -1,0 +1,7 @@
+interface:
+  display_name: "Rename Company"
+  short_description: "Rename the selected company"
+  default_prompt: "Show my company's current name and help me rename it, previewing before anything is saved."
+
+policy:
+  allow_implicit_invocation: false

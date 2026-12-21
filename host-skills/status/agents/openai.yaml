@@ -1,0 +1,7 @@
+interface:
+  display_name: "Early Account Status"
+  short_description: "Check the Early account connection"
+  default_prompt: "Show which Early account and team TeamEarly is signed in to."
+
+policy:
+  allow_implicit_invocation: false

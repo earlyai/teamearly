@@ -1,0 +1,7 @@
+interface:
+  display_name: "Train Employee"
+  short_description: "Save guidance for one employee"
+  default_prompt: "Help me turn feedback into a reusable lesson for one employee. Preview it before saving."
+
+policy:
+  allow_implicit_invocation: false
