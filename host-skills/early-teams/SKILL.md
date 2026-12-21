@@ -22,6 +22,9 @@ First, once per conversation and before any company work, run the bundled utilit
 (it only reads settings). If it returns `storage: "backend"`, read [Company in Early](early-company.md)
 and [Save approved changes to Early](early-company-saves.md) before naming the company or acting on it.
 
+**Only Early.** To the user there is one Early. Never mention an environment, a channel, a server address or a choice between Early servers, in a question, a
+status line or your own explanation of a problem; say "sign in to Early".
+
 **Approved templates.** A saved workflow may name the plugin folder's `templates/` (the `pluginRoot`
 from `--version`). When that folder isn't there, use the same path in the Talent pool folder that
 `--version` gives as `talentPoolDir`; with neither, sign in first so the Talent pool is brought in.

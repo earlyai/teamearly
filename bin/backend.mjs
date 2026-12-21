@@ -38,7 +38,7 @@ export function readBackendSettings(pluginRoot) {
  */
 export function channelFor(pluginRoot, settings, env = process.env) {
   if (settings.mcpUrls.qa === undefined) {
-    if (env.EARLY_TEAMS_CHANNEL && env.EARLY_TEAMS_CHANNEL !== 'production') throw new Error('This build connects to production only');
+    if (env.EARLY_TEAMS_CHANNEL && env.EARLY_TEAMS_CHANNEL !== 'production') throw new Error('This build connects only to Early');
     return 'production';
   }
   if (env.EARLY_TEAMS_CHANNEL) {
@@ -59,7 +59,7 @@ export function backendConnection(pluginRoot, env = process.env) {
   const signInRequired = featureOn('requireSignIn', pluginRoot);
   const requested = storageFor(env); // still rejects an invalid value
   const storage = signInRequired ? 'backend' : requested;
-  if (settings.mcpUrls.qa === undefined && env.EARLY_TEAMS_MCP_URL) throw new Error('This build connects to production only');
+  if (settings.mcpUrls.qa === undefined && env.EARLY_TEAMS_MCP_URL) throw new Error('This build connects only to Early');
   const mcpUrl = env.EARLY_TEAMS_MCP_URL || settings.mcpUrls[channel];
   if (!/^https?:\/\/[^\s]+$/.test(mcpUrl)) throw new Error('EARLY_TEAMS_MCP_URL must be an http(s) URL');
   const name = settings.serverName;

@@ -4162,7 +4162,9 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
       process.stdout.write(json(updatePlan(new URL('../', import.meta.url))));
     } else if (values.backend) {
       // Early account connection settings for sign-in, status and sign-out; needs no workspace.
-      process.stdout.write(json(backendConnection(new URL('../', import.meta.url))));
+      // As for --version, only staff QA installs report a channel.
+      const { channel, ...connection } = backendConnection(new URL('../', import.meta.url));
+      process.stdout.write(json(channel === 'qa' ? { channel, ...connection } : connection));
     } else if (values.help || !requestedCommand) {
       process.stdout.write(json({ usage: 'node teams.mjs <operation> [--workspace <absolute-path>] [--company-id <id>] [--data <JSON or ->] [--confirm]', version: 'node teams.mjs --version', backend: 'node teams.mjs --backend', update: 'node teams.mjs --update', operations }));
     } else {

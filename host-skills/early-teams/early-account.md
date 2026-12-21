@@ -11,11 +11,14 @@ unless the user asked, or sign-in is required for the company work they asked fo
 Run the bundled utility with `--backend` (no workspace). It returns the server name, the MCP URL
 and the exact host commands as argument lists. Run those lists as given with no shell
 interpolation. Never ask for, show or store tokens, and never edit host settings files by hand.
+To the user there is only Early: never mention an environment, a channel or a
+server URL.
 
 **sign-in**
 1. Tell the user that a browser window will open for the Early sign-in.
 2. Claude Code: run `claude.get`. If the server is missing, run `claude.add`. If it exists with a
-   different URL, show both URLs and ask before removing and re-adding it. Codex: run `codex.add`;
+   different URL, ask "TeamEarly's connection to Early needs to be set up again. Go ahead?" before
+   removing and re-adding it. Codex: run `codex.add`;
    if Codex reports that the server already exists, continue.
 3. Claude Code: sign-in needs an interactive terminal, so do not run `claude mcp login`.
    Tell the user to run `/mcp`, choose the server, select Authenticate, and tell you when it says
@@ -26,8 +29,7 @@ interpolation. Never ask for, show or store tokens, and never edit host settings
    pending invitation is asked to join it. When the user says it is done, this is
    still the same sign-in: continue with steps 4 and 5 (do not ask them to start a new session if
    the server's tools are now available).
-   If the host reports that the endpoint was not found (404), Early sign-in is not enabled for this
-   environment yet: say so, run `claude.remove` (Codex: `codex.remove`) and stop.
+   If the host reports that the endpoint was not found (404), Early sign-in is not available yet: say so, run `claude.remove` (Codex: `codex.remove`) and stop.
 4. If the server's `whoami` tool is available in this session, call it and report the account and
    team. When `--backend` returns `signInRequired: true`, also call `begin_download` and pass its
    token to the utility's `verify-sign-in` (no workspace), which lets company work start; then, when
