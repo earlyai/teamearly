@@ -342,7 +342,8 @@ index in, or replaces Early's, without a new revision.
   departments, head seats, people, AI employees (active and retired) and documents Early has that
   the workspace lacks, or that only Early changed (`team-from-early` lists them; `import-team`
   writes the records; `download` brings the documents). A record changed here, or on both sides,
-  is never replaced. A department gets its one team and head seat; an AI employee gets everything a
+  is never replaced. An AI employee's manager here is whoever heads its department, so the list also
+  names each manager that changes (`notes.managers`), for the user to approve. A department gets its one team and head seat; an AI employee gets everything a
   hire writes (`hireFiles`: its role snapshot rebuilt at its role ID from a Talent pool that has its
   version: a release brought in from Early, recorded as `talentPoolRelease`; else the
   one in use, and the plan notes the other version; and `onboarding.md`), a plain member seat (a
@@ -358,9 +359,15 @@ index in, or replaces Early's, without a new revision.
   (its files and organization entry removed or restored) and reported as refused, never linked. An
   AI employee that differs only by its manager (here, whoever heads its department) is kept and
   linked to Early's revision, so the next sign-in sends its manager as a change here. An AI
-  employee whose documents are still to come is linked once they are in (`earlyPending`, with
-  Early's `manager`, until then); if its record is then not Early's, the link is dropped and the
-  next sign-in asks. People may share a name; an AI employee whose name an active one here has is refused.
+  employee whose documents are still to come is linked once they are all in, over any number of
+  downloads (`earlyPending`, with Early's `manager`, the `documents` it waits for and `here`, the digest of its own
+  values as they came in, until then). A change made here meanwhile (a new name, responsibilities, schedule …) makes
+  that digest differ: the change is kept (`kept`), only the documents still come in, and it is linked to the revision
+  that came in, so the next sign-in sends the change. If its record is otherwise not Early's, the link is dropped and the
+  next sign-in asks. In older versions a session that ended between two downloads left no mark: a role
+  still a placeholder is therefore never sent, an unlinked role or onboarding still as it started
+  gives way to Early's (`starter`), and the record waits until its documents are in (also while Early's record
+  counts more business workflows than are here, archived ones included). People may share a name; an AI employee whose name an active one here has is refused.
 - **Workflow and guidance change events in Early:** Early also keeps an append-only history of
   each hire's approved workflow (playbook) and guidance changes, as events only, never their text.
   Each event comes from one `persona-config.json` revision whose `target.kind` is `playbook` or
@@ -782,7 +789,7 @@ Duplicate IDs at new paths require explicit relocation approval. An unavailable
 registration retains metadata but exposes no dashboard link. Registry writes use a
 local lock and atomic replacement. The personal `companies.html` contains navigation
 metadata only, never company documents, and is generated outside company storage.
-No company schema migration or QA-only gate is introduced.
+No company schema migration or test-only gate is introduced.
 
 
 ## Workflow types

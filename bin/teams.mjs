@@ -2,7 +2,7 @@ import { outcomeGroup, outcomeGroups } from './outcome-groups.mjs';
 import { taskSession, attachTaskSession } from './task-sessions.mjs';
 import {migrateWorkflowTypes, workflowContent} from './workflow-types.mjs';
 import { configureAssistant } from './assistant-setup.mjs';
-import {companyOperation, withCompanyConfigLock} from './company-registry.mjs';
+import {companyOperation, companyReviewToken, COMPANY_PREVIEW_NEXT, requireReviewedCompany, withCompanyConfigLock} from './company-registry.mjs';
 import {revisionFileAccess,configureOutcomeStorage,outcomeLocationsPlan,outcomeStorageLocations,outcomeStorageSettings,recordOutcomeLocations,outputContentStore,prepareOutputFiles,saveOutputBundle} from './outcome-storage.mjs';
 import { authorshipOf, isoTime, stampChangedRecords, stampRecord, nextRecordMetadata } from './record-metadata.mjs';
 import { outcomeListing, recordVisible, updateTaskListings, VISIBILITY_FILE, visibilityFile, withCarriedVisibility, withListing } from './outcome-visibility.mjs';
@@ -34,7 +34,7 @@ import { normalizeWorkspaceTimeZone } from './dashboard-dates.mjs';
 import { downloadWithLists, LIST_INPUTS, wantsTeamLists, withTeamLists } from './team-lists.mjs';
 import { packTaskBatch, TOO_BIG, postTasks, postWithToken, taskSyncOperation, taskTitle, tasksUploadUrl } from './task-sync.mjs';
 import { attempt, checkedDownload, documentItemKey, DOWNLOAD_PATH, downloadRequest, earlyUrl, localOutput, outputEntries, outputLink, outputSyncOperation, outputTitle, OUTPUTS_UPLOAD_PATH, validLink } from './output-sync.mjs';
-import { broughtInRevision, earlyChange, earlyDocumentFields, earlyDocumentForm, earlyId, earlyMetadata, earlyWorkflowVersion, savedInEarly } from './team-import.mjs';
+import { broughtInRevision, earlyChange, earlyDocumentFields, earlyDocumentForm, earlyId, earlyMetadata, earlyWorkflowVersion, managersAfterImport, savedInEarly } from './team-import.mjs';
 import { embedLegacyReportImages, legacyOutcomeFile } from './outcome-exports.mjs';
 import { isWorkingOutput } from './output-kind.mjs';
 import { outcomeSummaryFields, outcomeSummaryNeeded } from './outcome-summary.mjs';
@@ -42,7 +42,7 @@ import { backfillOutcome, withBackfilledOutcome } from './outcome-backfill.mjs';
 import { newOutcomeLocation, outcomeLocationPreview, outcomePlacement, placeOutcomes, withoutPaths } from './outcomes-folder.mjs';
 
 const operations = {
-  company: '{action:list|add|join|use|open, selector? (company ID or unique name), path? (absolute), name?, ownerName?, timeZone?, makeDefault?, replacePath?} manage local companies. add/join/use preview first, save with --confirm. use affects new sessions only; open returns a dashboard URL or personal launcher',
+  company: '{action:list|add|join|use|open, selector? (company ID or unique name), path? (absolute), name?, ownerName?, timeZone?, makeDefault?, replacePath?, reviewToken? (add: from its preview)} manage local companies; list gives the earlyCompanyId of each company (null when not linked). add/join/use preview first, save with --confirm. use affects new sessions only; open returns a dashboard URL or personal launcher',
   'repair-meeting': '{meetingId,expectedRevision,hireId,playbookId,processedDate,timezone,provenance} explicitly confirmed historical attribution, not analysis approval',
   'save-meeting': '{intent:"analysis"|"metadata", meetingId?, expectedRevision?, meeting:{sourceKey, authority, metadata?|crm?, taskId?, stepId?, contributorId?, analysis}} analysis always requires attribution, even for unchanged findings',
   'meeting-workflow': 'Read the company meeting workflow mode and categories, with createdAt, createdBy, updatedBy and changedAt (as people-sync-state lists them; null while not configured), sha256 (of JSON [mode, [[id, label, functionKey or ""], ...]]; null while not configured), early (the Early revision it last matched, or null) and unsendable (why Early would refuse them) when that applies',
@@ -55,7 +55,7 @@ const operations = {
   workspace: 'Show the active workspace and saved default; active.createdAt is the company\'s creation time to send to Early (null when not recorded or only estimated)',
   'workspace-use': 'Validate a workspace for use in this session (does not save a default)',
   'workspace-set-default': 'Save the workspace as the default for new sessions',
-  'create-company': '{name, ownerName, timeZone?, makeDefault?} with a new --workspace path',
+  'create-company': '{name, ownerName, timeZone?, makeDefault?, reviewToken?} with a new --workspace path. Preview it first; save the approved preview with its reviewToken and --confirm',
   'workspace-timezone': '{timeZone?, reviewToken?, timeZoneSetAt?} view or preview the company reporting time zone. Save the reviewed value with --confirm; it records when it was set (timeZoneSetAt copies a newer setting from Early)',
   'rename-company': '{name, renamedAt?, earlyCompanyId?} change the company name and record when; renamedAt (ISO 8601 UTC) copies a newer name from Early; earlyCompanyId links the workspace to its Early company once (null removes the link, after the user approves). Its ID and records stay the same',
   'link-owner': '{email} record the Early account (email) of the company owner; null removes it. The owner and every other record stay the same',
@@ -78,9 +78,9 @@ const operations = {
   department: '{action:list|view|create|update|onboard|index|storage|outcome-storage|assign-head|preview-join|join|sync-state|import|mark-synced|head-sync-state|mark-head-synced|mark-outcome-locations-synced, functionKey?, humanId?, name?, purpose?, headTitle?, edits?, actorId?, root?, storageId?, label?, reviewToken?, approverId?, earlyRevision?, sha256?, earlySha256?} manage a company function such as Marketing, Sales, Engineering, Product or Support. A department has exactly one team, which takes its name and purpose. The name is one line of at most 120 characters and the purpose at most 4,000, as Early keeps them. Create and update may also take headTitle (one line, at most 120 characters) to name the head seat; update renames it, alone or with the name and purpose; a renamed seat keeps its title when the department is renamed later. When "Head of <name>" would be over 120 characters, create and a rename ask for headTitle. Join uses name or humanId, title and a teamId or positionId (company-wide CEO omits teamId); see the pairing workflow. Join refuses a person who already holds a seat. assign-head {functionKey, humanId or name, responsibilities?} puts a human in the head seat with their a/Name assistant: created in an empty seat (responsibilities default to leading the department), moved from a member seat of the same department, or kept where it is when they hold another seat; for a seat an AI employee holds, that employee takes their name, or, when they already have an assistant, the assistant takes the seat (or stays where it is) and the AI employee moves to a member seat of the department. Joining the seat of an existing AI employee pairs it with the person and renames it a/<name> (preview-counterpart with the person, then approverId). Running it again for the head of a seat with no assistant gives them one; department view lists such heads as headsWithoutAssistant. storage {functionKey, root?, label?, actorId?, reviewToken?} shows or changes where its knowledge is kept; label names that location as the user calls it, in one line of at most 120 characters, never a path or link (label alone renames existing separate storage; null removes the name). sync-state lists each department\'s name, purpose, createdAt (when the record was created in this workspace; null when not recorded or only estimated), createdBy, updatedBy, changedAt (who created it and made its latest change, and when; each null when not recorded; none is part of the digest), sha256 (of JSON [name, purpose]), the Early revision it last matched, unsendable (why Early would refuse it; only when it would) and knowledgeStorage (null when its knowledge is in the workspace, otherwise {label, categories: null or [{key, title, status, group, required}]}, not part of the digest; or knowledgeStorageUnsendable, why Early would refuse it) and outcomeStorage (when it has outcome storage locations: [{id, label, default}], names only, never a folder; default marks the department\'s shared default; not part of the digest; or outcomeStorageUnsendable, why Early would refuse them) with outcomeStorageSaveDefault (the location this workspace saves new outputs to, or null for the workspace); mark-outcome-locations-synced {functionKey, outcomeStorage (exactly as list_departments or save_department returned it)} takes Early\'s order and names for every location this workspace did not change itself, records Early\'s default as the shared default without changing where this workspace saves new outputs, adds the locations it lacks with no folder, and records what was agreed; head-sync-state lists each head seat\'s title, holder, holderKey (the workspace ID of the person or AI employee holding it; null while open; not part of the digest), createdAt, createdBy, updatedBy, changedAt as sync-state does, and unsendable the same way; import {functionKey, name, purpose, earlyRevision, sha256 (Early\'s), reviewToken?} previews, then saves with --confirm, Early\'s name and purpose for an existing department; mark-synced {functionKey, earlyRevision, sha256, earlySha256} records that it matches that Early revision.',
   'people-sync-state': 'List each person (human) as Early keeps them: {person (their ID), name, title, department (key or null), createdAt (when the record was created in this workspace; null when not recorded or only estimated), createdBy, updatedBy, changedAt (who created it and made its latest change, and when; each null when not recorded; none is part of the digest), sha256 (of JSON [name, title or "", department or ""]), early (the Early revision it last matched, or null), unsendable (why Early would refuse it; only when it would)}',
   'mark-person-synced': '{person, earlyRevision, sha256, earlySha256} record that a person matches that Early revision (sha256 from people-sync-state and Early\'s, which must be equal)',
-  'employee-sync-state': '{token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads Early\'s AI employee list itself, employees? (list_employees exactly as returned, in place of a token), statusField? (true or false: whether Early keeps newHire and workflowCount; by default true when an item of employees carries newHire, false when employees lists items without it, else what an earlier list or save result showed)} list each AI employee, active and retired, as Early keeps them (never one of an AI employee still being brought in from Early, which team-from-early finishes): {employee (its ID), name, department, role:{id, version, title, source}, responsibilities, title (a display title set apart from the role\'s, or null), schedules ([{workflow, label}] of active workflows, by workflow ID; never the scheduled job), manager, pairedPerson, retiredAt, virtualMePlaybook (the workflow ID that represents the paired person\'s own perspective, or null; kept when retired, like pairedPerson), newHire and workflowCount (only when Early keeps them: whether the dashboard shows its New hire or Start badge, and the number of company business workflows its card counts; false and null when retired), createdAt, createdBy, updatedBy, changedAt (as people-sync-state lists them; an AI employee\'s latest change includes its latest profile edit or schedule label), sha256, legacySha256 (only when Early keeps newHire and workflowCount and early.sha256 equals it: the digest without them; only they are then added), early, unsendable (only when Early would refuse it, such as an active employee with something to send whose name another active one here has, ignoring case and spacing, or, with employees, one Early has that this workspace lacks)}; sha256 is of the JSON array in docs/workspace-data.md. Listed retirements first, then employees Early has, then new ones: save them in this order',
+  'employee-sync-state': '{token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads Early\'s AI employee list itself, employees? (list_employees exactly as returned, in place of a token), statusField? (true or false: whether Early keeps newHire and workflowCount; by default true when an item of employees carries newHire, false when employees lists items without it, else what an earlier list or save result showed)} list each AI employee, active and retired, as Early keeps them (never one still being brought in from Early, also one an older plugin left half done, which team-from-early finishes): {employee (its ID), name, department, role:{id, version, title, source}, responsibilities, title (a display title set apart from the role\'s, or null), schedules ([{workflow, label}] of active workflows, by workflow ID; never the scheduled job), manager, pairedPerson, retiredAt, virtualMePlaybook (the workflow ID that represents the paired person\'s own perspective, or null; kept when retired, like pairedPerson), newHire and workflowCount (only when Early keeps them: whether the dashboard shows its New hire or Start badge, and the number of company business workflows its card counts; false and null when retired), createdAt, createdBy, updatedBy, changedAt (as people-sync-state lists them; an AI employee\'s latest change includes its latest profile edit or schedule label), sha256, legacySha256 (only when Early keeps newHire and workflowCount and early.sha256 equals it: the digest without them; only they are then added), early, unsendable (only when Early would refuse it, such as an active employee with something to send whose name another active one here has, ignoring case and spacing, or, with employees, one Early has that this workspace lacks)}; sha256 is of the JSON array in docs/workspace-data.md. Listed retirements first, then employees Early has, then new ones: save them in this order',
   'mark-employee-synced': '{employee, earlyRevision, sha256, earlySha256, statusField? (true when Early\'s list item or save result carries newHire, false when it does not)} record that an AI employee matches that Early revision (sha256 from employee-sync-state and Early\'s, which must be equal; with or without newHire and workflowCount), and with statusField, whether Early keeps them',
-  'employee-document-sync-state': '{employee?, summaryField? (true only when Early\'s list_employee_documents entries carry a summary field; default false), replacesDefaultField? (true when they carry a replacesDefault field; also used once an upload result showed Early keeps it), workflowFieldsField? (true when they carry a workflowType field, false when Early listed entries without it, which wins over the record; left out when Early listed none, the record of an upload result that showed Early keeps it decides), sourceField? (true when they carry a source field, false when Early listed entries without it; left out, as workflowFieldsField: the record decides; implies workflowFieldsField)} list each AI employee document as Early keeps it (never one of an AI employee still being brought in from Early, which team-from-early finishes), without content (workspace workflows, archived ones too, and the bundled personal-assistant workflows a paired employee inherits, keyed by their bundled ID): {employee, kind (role, onboarding, playbook or guidance), key ("" for role and onboarding; the workflow ID; "all" or a workflow ID for guidance), title, category, archived, summary (only with summaryField: a workflow\'s one-line description, sent as its own field; null when none, and for other kinds; without summaryField a description goes in a comment at the top of the text, as before), replacesDefault (only with replacesDefaultField: the ID of the shared Assistant default a workflow replaces, which no workspace that brings it in then shows; null when none, and for other kinds), workflowType, onboarding and onboardingTaskId (only with workflowFieldsField: a workflow\'s type, company or starter, whether it is an onboarding workflow, and its onboarding task, sent as their own fields with the description and replaced default, the text then keeping a leading comment only for its provenance or legacyUntyped; null, false and null when none, and for other kinds; without it they stay in that comment, as before), source and sourceVersion (only with sourceField: where a workflow came from, talent-pool (with its role version), assistant (with the shared assistant workflows\' version), generated or company (no version), sent as their own fields, the leading comment then keeping only a provenance role or workflow ID that differs from the AI employee\'s role and the workflow\'s ID; null for other kinds), approvedBy, createdAt (when the document was created in this workspace; null when not recorded or only estimated), createdBy, updatedBy, changedAt (who created it and made its latest change, and when; each null when not recorded; none is part of the digest), sha256 (of JSON [title or "", category or "", archived, content], with summary appended when there is one, and replacesDefault after it when there is one, summary then going as null when there is none; with any of workflowType, onboarding true or onboardingTaskId, all of [summary, replacesDefault, workflowType, onboarding, onboardingTaskId], nulls included; with a source, one more element, the array [source, sourceVersion], appended after that), legacySha256 (only with summaryField, workflowFieldsField or sourceField, for a workflow with a description: the digest earlier versions sent, with the description in a comment at the top of the text; with workflowFieldsField or sourceField, instead the earlier-form digest its Early link matches (the full comment, or the fields without source), when it does; when Early\'s sha256 and early.sha256 both equal it, only the description, type, onboarding or source moves into its own field), early (the Early revision it last matched, or null), unsendable (why Early would refuse it; only when it would)}',
+  'employee-document-sync-state': '{employee?, summaryField? (true when Early\'s list_employee_documents entries carry a summary field; pass it and the other three true when Early listed none; default false), replacesDefaultField? (true when they carry a replacesDefault field; also used once an upload result showed Early keeps it), workflowFieldsField? (true when they carry a workflowType field, false when Early listed entries without it, which wins over the record; left out when Early listed none, the record of an upload result that showed Early keeps it decides), sourceField? (true when they carry a source field, false when Early listed entries without it; left out, as workflowFieldsField: the record decides; implies workflowFieldsField)} list each AI employee document as Early keeps it (never one of an AI employee still being brought in from Early, which team-from-early finishes, nor a role that is only a placeholder), without content (workspace workflows, archived ones too, and the bundled personal-assistant workflows a paired employee inherits, keyed by their bundled ID): {employee, kind (role, onboarding, playbook or guidance), key ("" for role and onboarding; the workflow ID; "all" or a workflow ID for guidance), title, category, archived, summary (only with summaryField: a workflow\'s one-line description, sent as its own field; null when none, and for other kinds; without summaryField a description goes in a comment at the top of the text, as before), replacesDefault (only with replacesDefaultField: the ID of the shared Assistant default a workflow replaces, which no workspace that brings it in then shows; null when none, and for other kinds), workflowType, onboarding and onboardingTaskId (only with workflowFieldsField: a workflow\'s type, company or starter, whether it is an onboarding workflow, and its onboarding task, sent as their own fields with the description and replaced default, the text then keeping a leading comment only for its provenance or legacyUntyped; null, false and null when none, and for other kinds; without it they stay in that comment, as before), source and sourceVersion (only with sourceField: where a workflow came from, talent-pool (with its role version), assistant (with the shared assistant workflows\' version), generated or company (no version), sent as their own fields, the leading comment then keeping only a provenance role or workflow ID that differs from the AI employee\'s role and the workflow\'s ID; null for other kinds), approvedBy, createdAt (when the document was created in this workspace; null when not recorded or only estimated), createdBy, updatedBy, changedAt (who created it and made its latest change, and when; each null when not recorded; none is part of the digest), sha256 (of JSON [title or "", category or "", archived, content], with summary appended when there is one, and replacesDefault after it when there is one, summary then going as null when there is none; with any of workflowType, onboarding true or onboardingTaskId, all of [summary, replacesDefault, workflowType, onboarding, onboardingTaskId], nulls included; with a source, one more element, the array [source, sourceVersion], appended after that), legacySha256 (only with summaryField, workflowFieldsField or sourceField, for a workflow with a description: the digest earlier versions sent, with the description in a comment at the top of the text; with workflowFieldsField or sourceField, instead the earlier-form digest its Early link matches (the full comment, or the fields without source), when it does; when Early\'s sha256 and early.sha256 both equal it, only the description, type, onboarding or source moves into its own field), early (the Early revision it last matched, or null), starter (only when true: a role or onboarding that never matched Early and is still the text it started with; when Early has another version, that one comes in with team-from-early and this one is never sent), unsendable (why Early would refuse it; only when it would)}',
   'employee-document-event-sync-state': '{employee?, summaryField?, replacesDefaultField?, workflowFieldsField? and sourceField? (as employee-document-sync-state takes them), token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads Early\'s digests itself, and with keysFor ([employees named in fetch]) each one\'s keys too, digests? (list_employee_document_event_digests exactly as returned), keys? ({<employee>: list_employee_document_event_keys for that employee, exactly as returned})} list each approved workflow and guidance change as Early keeps it (never one of an AI employee still being brought in from Early, which team-from-early finishes), oldest first, never its text: {event (its key: the revision ID, else a stable SHA-256 of the saved revision), employee, kind (playbook or guidance), key (the workflow ID; "all" or a workflow ID for guidance), action (add, edit, archive or restore for a workflow: removing one archives it, one saved with the hire, or a bundled personal-assistant workflow edited in place, is an add, and an unedited bundled one has none; add, edit or remove for guidance), changedAt (when it was saved; null unless a real time with a zone), approvedBy, createdBy, reason (null when none), sha256 (of the document after the change, as employee-document-sync-state digests it; null when there is none), unsendable (why Early would refuse it, such as an ID that is not a workspace ID or a reason over 2,000 characters; only when it would)}. With digests or keys, compares with Early instead: matched (employees whose sendable events Early has exactly, by count and SHA-256 of their sorted keys), fetch (employees whose keys to read with list_employee_document_event_keys and pass back in keys), events (the sendable events Early lacks, for employees whose keys were passed), count, batches (those events, in order, in saves of at most 100 to pass as save_employee_document_events events) and unsendable (the events Early would refuse)',
   'mark-employee-document-synced': '{employee, kind, key, earlyRevision, sha256, earlySha256} record that a document matches that Early revision (sha256 from employee-document-sync-state and Early\'s, which must be equal)',
   'task-sync-state': '{taskId?} list each task as Early keeps it, without its record or brief: {taskId, title, status, sha256 (of JSON [record, brief]; the record leaves out session details, which stay on this device), legacySha256 (only when early.sha256 equals it: the digest earlier versions sent, with session details in the record; the task is then unchanged here), early (the Early revision it last matched, or null), unsendable (why Early would refuse it; only when it would)}',
@@ -91,7 +91,7 @@ const operations = {
   'mark-output-synced': '{outputId, earlyRevision, sha256, earlySha256} record that an output matches that Early revision (sha256 from output-sync-state and Early\'s, which must be equal)',
   'upload-outputs': '{token (from begin_output_upload; never shown; pass the data with --data -), outputs:[{outputId, baseRevision}]} send those outputs to Early in one upload and mark each one Early saved; returns each one\'s status (saved, unchanged, conflict, invalid or unsendable) and any `remaining` that need another token',
   download: '{token (from begin_download; never shown; pass the data with --data -), tasks?:[{taskId, localSha256}], outputs?:[{outputId, localSha256}], documents?:[{employee, kind, key, localSha256}] (exactly as import-team returns them, with the localSha256 taken after it brought their AI employees in; anything changed since stays), departments? (list_departments exactly as Early returned it, for where outputs kept in department storage are; left out, the same download brings Early\'s list)} bring in Early\'s tasks, then its outputs, then AI employee documents (each as one version brought in from Early, never sent back as a change; a bundled assistant workflow comes from this plugin), exactly as Early keeps them, adding them or replacing the local ones; an output kept in department storage comes in as its record only, with no text here, and a location Early lists that this workspace lacks is added by name, with no folder; returns each one\'s status (saved, unchanged, missing or refused, with message; keptLocal names a local text kept beside Early\'s; storedAt names where an output kept in department storage is, or storedElsewhere is true when that place is not known here), employees [{employee, name, status: differs, message}] for an AI employee brought in whose record here is not Early\'s once its documents are in (left for the next sign-in to ask), and any `remaining` (pass it as is) that need another token. Never returns their records or text',
-  'team-from-early': '{token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads the five lists below itself; any passed is used as given, departments?, heads?, people?, employees?, documents? (list_departments, list_department_heads, list_people, list_employees, list_employee_documents, each exactly as Early returned it)} reads only. What Early has that this workspace lacks and what only Early changed, to bring in at sign-in: departments [{functionKey, name, change, before?}], people [{person, name, change, before?}], employees [{employee, name, change, retired, before?}], heads [{functionKey, title, holder, change, before?}] and documents [{employee, kind, key, title, change, localSha256}] (change: new, or update when only Early changed it; pending: true on an AI employee, and its documents, whose documents never all came in after an earlier import: it is brought in again to finish it, and until then never offered to send; before: the values here; each with Early\'s revision, sha256, updatedBy, changedAt, savedBy and savedAt), count, and notes {schedules: [names of AI employees whose schedule labels come in without their jobs], roleVersions: [{employee, name, roleId, version, installed}]: roles this plugin has in another version (installed; null when it lacks the role), whose role snapshot then comes from the version it has: listed for every new AI employee on a Talent pool role whose version in Early differs}. A record changed here, or on both sides, is never listed',
+  'team-from-early': '{token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads the five lists below itself; any passed is used as given, departments?, heads?, people?, employees?, documents? (list_departments, list_department_heads, list_people, list_employees, list_employee_documents, each exactly as Early returned it)} reads only. What Early has that this workspace lacks and what only Early changed, to bring in at sign-in: departments [{functionKey, name, change, before?}], people [{person, name, change, before?}], employees [{employee, name, change, retired, before?}], heads [{functionKey, title, holder, change, before?}] and documents [{employee, kind, key, title, change, localSha256}] (change: new, or update when only Early changed it; pending: true on an AI employee, and its documents, whose documents never all came in after an earlier import: it is brought in again to finish it, and until then never offered to send; kept: true with it: changed here meanwhile, so its record stays (name is its name here) and only its documents come in; before: the values here; each with Early\'s revision, sha256, updatedBy, changedAt, savedBy and savedAt), count, and notes {schedules: [names of AI employees whose schedule labels come in without their jobs], roleVersions: [{employee, name, roleId, version, installed}]: roles this plugin has in another version (installed; null when it lacks the role), whose role snapshot then comes from the version it has: listed for every new AI employee on a Talent pool role whose version in Early differs, managers: [{manager (name, or null for none), department (the one they head; null for the CEO), employees: [names]}]: whose manager changes by bringing this in, because here it is whoever heads their department}. A record changed here, or on both sides, is never listed',
   'import-team': '{token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads the five lists itself, as team-from-early does, departments?, heads?, people?, employees?, documents? (as team-from-early takes them), reviewToken?} preview bringing in what team-from-early lists; save the reviewed preview with --confirm. Brings in departments, then people, AI employees (active and retired: everything a hire writes, with Early\'s authors and times, and its schedule labels without their jobs) and head seats, each from Early\'s item; each one whose digest here would not be Early\'s is left as it was and refused, never marked in step. Returns status saved, departments, people, employees and heads (each with status saved or refused, and message), and documents [{employee, kind, key, localSha256}]: pass them to download to bring the documents in. An AI employee whose documents are still to come is marked in step once they are in',
   'upload-employee-documents': '{token (from begin_employee_upload; never shown; pass the data with --data -), summaryField?, workflowFieldsField? and sourceField? (as employee-document-sync-state takes them), replacesDefaultField? (accepted; not needed), documents:[{employee, kind, key, baseRevision}]} send those documents\' current content (with summaryField, a workflow\'s description as its own summary field; otherwise in the text, as before; a workflow always with the shared default it replaces, null when none: Early\'s result says whether it keeps it, and each is marked in step in that form; with workflowFieldsField, or once a result showed Early keeps them, a workflow\'s type and onboarding as their own fields, otherwise in its leading comment; a result without workflowType clears that record; likewise with sourceField, or once a result showed Early keeps it, a workflow\'s source and sourceVersion, a result without source clearing that record), with their createdAt, createdBy, updatedBy and changedAt as employee-document-sync-state lists them, to Early in one upload and mark each one Early saved; returns each one\'s status (saved, unchanged, conflict, invalid or too-long) and any `remaining` that need another token',
   'talent-pool-roles': '{release?} reads only; needs no workspace. The Talent pool roles as hiring compares them, from the Talent pool in use (the newest release, bundled with this plugin or brought in from Early, that Early has not withdrawn) or the named release: {release, source (early or bundled), roles:[{role, version, title, defaultName, description, triggers, domain, draft, workflows:[{workflow, title, summary}]}]}. With --talent-pool, that folder (source: folder, release: null)',
@@ -493,6 +493,10 @@ function hireFiles(role, onboarding, playbooks = {}, workflowTypes = {}) {
 /** The onboarding a hire gets when none is written for it. */
 const defaultOnboarding = responsibilities => '# Onboarding\n\n' + responsibilities + '\n';
 
+/** The role text of an AI employee brought in from Early until its own comes in, when no local Talent pool has the role. */
+const rolePlaceholder = role => ['---','persona: '+role.id,...(role.version ? ['version: '+role.version] : []),'---','',
+  '# '+(role.title || role.id),''].join('\n');
+
 /**
  * The role snapshot an AI employee brought in from Early starts with, rebuilt from a local Talent pool
  * by its role ID: one that has its version (bundled, or a release cached from Early), else the one
@@ -502,14 +506,12 @@ const defaultOnboarding = responsibilities => '# Onboarding\n\n' + responsibilit
  * placeholder.
  */
 function importedRole(options, role) {
-  const placeholder = () => ['---','persona: '+role.id,...(role.version ? ['version: '+role.version] : []),'---','',
-    '# '+(role.title || role.id),''].join('\n');
-  if (role.source === 'custom' || role.id.startsWith('custom/')) return {source:placeholder(),pages:[],installed:null,custom:true};
+  if (role.source === 'custom' || role.id.startsWith('custom/')) return {source:rolePlaceholder(role),pages:[],installed:null,custom:true};
   try {
     const pooled = talentPoolRole(options,role.id,role.version ?? undefined);
     return {source:pooled.source,pages:[...pooled.pages],installed:pooled.version,release:pooled.release};
   } catch {
-    return {source:placeholder(),pages:[],installed:null};
+    return {source:rolePlaceholder(role),pages:[],installed:null};
   }
 }
 
@@ -1324,7 +1326,7 @@ function execute(command, args, options, locked = false) {
   // EARLY_TEAMS_CONFIG moves the saved default elsewhere, for tests that must never see a real one.
   const config = process.env.EARLY_TEAMS_CONFIG || path.join(os.homedir(), '.config', 'early-teams', 'config.json');
   if(command==='company') return companyOperation(args,{config,confirmed:options.confirm===true,openWorkspace,personNamed,personWithId,
-    createCompany:(payload,workspace)=>execute('create-company',payload,{...options,workspace})});
+    createCompany:(payload,workspace)=>execute('create-company',payload,{...options,workspace,reviewed:true})});
   const selection = options.workspace;
   const pinnedId = options['company-id'];
   const checked = (value) => openWorkspace(value);
@@ -1377,6 +1379,12 @@ function execute(command, args, options, locked = false) {
     const org = withHierarchy({ ownerId: owner.id, humans: [owner], teams: [], positions: [], hires: [] });
     stampRecord(org.positions[0],null,at);
     if (args.makeDefault === true) readConfig(config);
+    // The company operation has checked its own preview, folder included.
+    if (options.reviewed !== true) {
+      const reviewToken = companyReviewToken({...args, path: null});
+      if (options.confirm !== true) return { status: 'preview', name: company.name, ownerName: owner.name, workspace: absolute(selection), reviewToken, next: COMPANY_PREVIEW_NEXT };
+      requireReviewedCompany(args, reviewToken);
+    }
     const data = store(newFolder(selection));
     data.create(organizationPaths(company.schemaVersion).orgPath,
       json(org));
@@ -1594,6 +1602,39 @@ function execute(command, args, options, locked = false) {
   };
   const findDocument = (documents,{employee,kind,key:docKey}) => documents.find(item=>
     item.employee === employee && item.kind === kind && item.key === docKey);
+  /**
+   * Whether a document is still only what a bring-in from Early starts with and never matched Early:
+   * 'placeholder' for a role with no text of its own, 'starter' for the Talent pool's role text or the
+   * default onboarding (which an AI employee hired here may have too), otherwise null. An older plugin
+   * whose session ended between two downloads left these with no mark (earlyPending).
+   */
+  const starterOf = document => {
+    if (document.early || !['role','onboarding'].includes(document.kind)) return null;
+    const hire = allHires().find(item=>item.id === document.employee);
+    if (document.kind === 'onboarding') return document.content === defaultOnboarding(hire.responsibilities) ? 'starter' : null;
+    const role = {id:hire.roleId,version:hire.roleVersion ?? null,title:hire.roleTitle ?? null,source:hire.roleSource ?? 'catalog'};
+    if (document.content === rolePlaceholder(role)) return 'placeholder';
+    return document.content === importedRole(options,role).source ? 'starter' : null;
+  };
+  /**
+   * Whether an older plugin left an AI employee half brought in: never linked, with its role still a
+   * placeholder, a schedule from Early for a workflow that is not here yet, or fewer business workflows
+   * here, archived ones included, than Early's record of it (`item`) counts. Its record would lose
+   * those schedules or that count in Early, so it is not offered until its documents are in.
+   */
+  const leftUnfinished = (hire,item) => {
+    if (hire.early || hire.earlyPending) return false;
+    const view = personaView(repository,hire);
+    const here = new Set([...view.ids,...view.inherited.map(book=>book.id)]);
+    const paired = org.humans.some(human=>human.id === hire.humanId);
+    return view.state.revisions.some(({target,broughtIn})=>broughtIn && target.kind === 'schedule' &&
+        !here.has(target.playbookId) && view.schedule(target.playbookId)) ||
+      (item && !hire.retiredAt && item.workflowCount > view.ids.filter(playbookId=>{
+        const book = view.getPlaybook(playbookId);
+        return book && (book.workflowType ?? 'company') === 'company' && !(paired && book.category);
+      }).length) ||
+      starterOf({employee:hire.id,kind:'role',content:view.profile.role,early:hire.earlyDocuments?.[documentLinkKey('role','')]}) === 'placeholder';
+  };
   /** Records that a document matches an Early revision on its hire; returns whether that changed anything. */
   const linkDocument = ({employee,kind,key:docKey},early) => {
     const hire = allHires().find(item=>item.id === employee);
@@ -1653,6 +1694,41 @@ function execute(command, args, options, locked = false) {
     return record.sha256 === sha256 || (manager !== undefined && employeeDigest({...record,manager}) === sha256);
   };
   /**
+   * The digest of an AI employee's own values here while it is being brought in, without what its documents
+   * and its department's head decide (New hire, workflow count, manager): it changes only when someone
+   * changes the employee. Every schedule label counts, also of a workflow still to come.
+   */
+  const comingDigest = hire => {
+    const view = personaView(repository,hire);
+    const scheduled = [...new Set(view.state.revisions.filter(entry=>entry.target.kind === 'schedule').map(entry=>entry.target.playbookId))].sort();
+    return employeeDigest({...employeeRecord(hire,false),manager:null,schedules:scheduled
+      .map(workflow=>({workflow,label:earlyText(view.schedule(workflow)?.label)})).filter(entry=>entry.label)});
+  };
+  /**
+   * Whether an AI employee was changed here (renamed, given other responsibilities, retired …) while it
+   * was being brought in: that change stays, and is one to send once its documents are in. One an older
+   * plugin left without `here` is compared with Early's record instead, while `item` is still that revision.
+   */
+  const changedWhileComing = (hire,statusField,item) => {
+    const {here,kept,revision,sha256,manager} = hire.earlyPending;
+    if (kept || here) return kept === true || comingDigest(hire) !== here;
+    if (!item || item.revision !== revision || item.sha256 !== sha256) return false;
+    return employeeDigest({...employeeRecord(hire,statusField),manager:manager === undefined ? item.manager ?? null : manager,
+      schedules:Array.isArray(item.schedules) ? item.schedules : [],
+      ...(statusField ? {newHire:item.newHire === true,workflowCount:item.workflowCount ?? null} : {})}) !== sha256;
+  };
+  /**
+   * Ends the bring-in of an AI employee whose documents are all in: it is linked to the Early revision
+   * it waited for when it is that one, or when what differs was changed here (then a change to send).
+   * Returns whether it was linked.
+   */
+  const finishComing = (hire,statusField) => {
+    const linked = matchesEarlyButManager(hire,statusField) || changedWhileComing(hire,statusField);
+    if (linked) hire.early = earlyLinkOf(hire.earlyPending);
+    delete hire.earlyPending;
+    return linked;
+  };
+  /**
    * Whether an AI employee is still being brought in from Early (its documents never all came in).
    * Until team-from-early finishes it, it and its documents are never offered to send: what is here
    * may still be a placeholder, and would replace Early's.
@@ -1701,9 +1777,27 @@ function execute(command, args, options, locked = false) {
       // One brought in whose documents never all came in is brought in again, to finish it.
       const pending = Boolean(hire?.earlyPending) && savedInEarly(item);
       const change = pending ? 'update' : earlyChange(hire && employeeRecord(hire,statusField),item);
+      // Changed here meanwhile, it keeps its record; only its documents still come in.
+      if (pending && changedWhileComing(hire,statusField,item)) {
+        return [{employee:item.employee,name:effectiveHire(hire).name,change,retired:Boolean(hire.retiredAt),pending:true,kept:true,
+          before:{name:effectiveHire(hire).name},...earlyVersion(item),item}];
+      }
       return change ? [{employee:item.employee,name:item.name,change,retired:item.retiredAt != null,...(pending ? {pending:true} : {}),
         ...(hire ? {before:{name:effectiveHire(hire).name}} : {}),...earlyVersion(item),item}] : [];
     });
+    // Names stay unique among active AI employees: say up front which one here holds the name of one
+    // coming in, under the name and state each will have, since import-team refuses that one.
+    const planned = new Map(plannedEmployees.filter(entry=>!entry.kept).map(entry=>[entry.employee,entry.item]));
+    const activeHere = org.hires.flatMap(hire => {
+      const incoming = planned.get(hire.id);
+      return incoming?.retiredAt != null ? [] : [{employee:hire.id,name:incoming?.name ?? effectiveHire(hire).name,
+        inEarly:early.employees.some(item=>item.employee === hire.id && savedInEarly(item))}];
+    });
+    for (const entry of plannedEmployees) {
+      if (entry.retired || entry.kept || typeof entry.name !== 'string') continue;
+      const holder = activeHere.find(other=>other.employee !== entry.employee && aiNameKey(other.name) === aiNameKey(entry.name));
+      if (holder) entry.nameTakenBy = holder;
+    }
     const newEmployees = new Set(plannedEmployees.filter(entry=>entry.change === 'new').map(entry=>entry.employee));
     const pendingEmployees = new Set(plannedEmployees.filter(entry=>entry.pending).map(entry=>entry.employee));
     const plannedHeads = early.heads.flatMap(item => {
@@ -1730,11 +1824,13 @@ function execute(command, args, options, locked = false) {
       // One linked to that revision, or a newer one (the list is older), is not.
       const pending = pendingEmployees.has(id.employee) && savedInEarly(item) &&
         !(local?.early?.revision === item.revision && local.early.sha256 === item.sha256) && !(local?.early?.revision > item.revision);
-      const change = pending ? (local ? 'update' : 'new') : earlyChange(local,item);
+      // One still as a bring-in starts it was never changed here: Early's comes in.
+      const starter = !pending && local && savedInEarly(item) && local.sha256 !== item.sha256 && starterOf(local);
+      const change = pending ? (local ? 'update' : 'new') : starter ? 'update' : earlyChange(local,item);
       return change ? [{...id,title:item.title ?? null,change,...(pending ? {pending:true} : {}),localSha256:local?.sha256 ?? null,...earlyVersion(item),item}] : [];
     });
     // Said once: schedule labels come in without their jobs, and a role this plugin has in another version.
-    const scheduled = plannedEmployees.filter(entry=>entry.item.retiredAt == null && Array.isArray(entry.item.schedules) &&
+    const scheduled = plannedEmployees.filter(entry=>!entry.kept && entry.item.retiredAt == null && Array.isArray(entry.item.schedules) &&
       entry.item.schedules.length && (entry.change === 'new' || JSON.stringify(entry.item.schedules) !==
         JSON.stringify(employeeRecord(allHires().find(hire=>hire.id === entry.employee),statusField).schedules)))
       .map(entry=>entry.name);
@@ -1745,13 +1841,15 @@ function execute(command, args, options, locked = false) {
         [{employee:entry.employee,name:entry.name,roleId:role.id,version:role.version,installed:snapshot.installed}];
     });
     const plan = {departments:plannedDepartments,people:plannedPeople,employees:plannedEmployees,heads:plannedHeads,documents:plannedDocuments};
+    const names = new Map([...allHires().map(hire=>[hire.id,effectiveHire(hire).name]),...plannedEmployees.map(entry=>[entry.employee,entry.name])]);
+    const nameOf = employee => names.get(employee) ?? null;
     const count = Object.values(plan).reduce((total,list)=>total+list.length,0);
-    return {plan,statusField,form,early,count,notes:{schedules:scheduled,roleVersions}};
+    return {plan,statusField,form,early,count,notes:{schedules:scheduled,roleVersions,managers:managersAfterImport(org,plan,nameOf)}};
   };
   /** The plan as the user sees it, without Early's items, and the review token that binds it. */
   const teamPlanView = ({plan,count,notes}) => {
     const view = Object.fromEntries(Object.entries(plan).map(([name,list])=>[name,list.map(({item,...entry})=>entry)]));
-    return {...view,count,notes,reviewToken:digest(json([company.id,'import-team',view]))};
+    return {...view,count,notes,reviewToken:digest(json([company.id,'import-team',view,notes.managers]))};
   };
   /**
    * Brings in what teamFromEarly planned: departments, then people, AI employees and head seats,
@@ -2027,7 +2125,7 @@ function execute(command, args, options, locked = false) {
       let failed = false;
       for (const [list,name,apply] of steps) {
         for (const entry of plan[list]) {
-          if (refused.has(name(entry))) continue;
+          if (entry.kept || refused.has(name(entry))) continue;
           try { written.push({name:name(entry),check:apply(entry),sha256:entry.item.sha256,
             ...(list === 'employees' ? {earlyManager:entry.item.manager ?? null} : {})}); }
           catch (error) { refused.set(name(entry),error.message); failed = true; }
@@ -2070,9 +2168,11 @@ function execute(command, args, options, locked = false) {
     }
     // An AI employee with nothing left to bring in is checked in full now.
     for (const hire of allHires()) {
-      if (!hire.earlyPending || download.some(entry=>entry.employee === hire.id)) continue;
-      if (matchesEarlyButManager(hire,statusField)) hire.early = earlyLinkOf(hire.earlyPending);
-      delete hire.earlyPending;
+      if (!hire.earlyPending) continue;
+      const documents = download.filter(entry=>entry.employee === hire.id).map(({kind,key})=>({kind,key}));
+      if (plan.employees.some(entry=>entry.kept && entry.employee === hire.id)) hire.earlyPending.kept = true;
+      if (documents.length) Object.assign(hire.earlyPending,{documents,...(hire.earlyPending.kept ? {} : {here:comingDigest(hire)})});
+      else finishComing(hire,statusField);
     }
     if (statusField) org.earlyKeepsEmployeeStatus = true; else delete org.earlyKeepsEmployeeStatus;
     const at = now();
@@ -2095,10 +2195,10 @@ function execute(command, args, options, locked = false) {
    * Brings in Early's documents as the download returned them, each as one version from Early, only
    * while it is still as sign-in compared it here (`expected`, by documentItemKey; null: not here).
    * A document that would not digest as Early's here is put back as it was and refused. Then each
-   * AI employee brought in at sign-in whose documents are all in is linked to Early's record, when
-   * it is now the same (`waiting`: employees with documents still to come).
+   * AI employee brought in at sign-in whose documents are all in, over any number of downloads, is
+   * linked to Early's record, when it is now the same.
    */
-  const saveEarlyDocuments = (views,expected,waiting) => {
+  const saveEarlyDocuments = (views,expected) => {
     const form = earlyDocumentForm(views.filter(view=>view && view.revision > 0));
     const forms = [form,{sourceField:true},{workflowFieldsField:true,sourceField:false},{summaryField:true,replacesDefaultField:true,workflowFieldsField:false,sourceField:false},
       {summaryField:true,workflowFieldsField:false,sourceField:false},{workflowFieldsField:false,sourceField:false}];
@@ -2161,15 +2261,17 @@ function execute(command, args, options, locked = false) {
       return {...id,revision,status:'saved'};
     }));
     const employees = [];
-    // One with a document refused stays pending: the next sign-in brings the rest in (team-from-early).
-    const unfinished = new Set(results.filter(result=>result.status === 'refused').map(result=>result.employee));
+    // Each waits for its own documents, whichever download brings them. One with a document refused or
+    // never downloaded, or that an older plugin left without a list, stays pending: the next sign-in
+    // brings the rest in (team-from-early).
+    const arrived = new Set(results.filter(result=>result.status !== 'refused').map(documentItemKey));
     for (const hire of allHires()) {
-      if (!hire.earlyPending || waiting.has(hire.id) || unfinished.has(hire.id)) continue;
+      if (!hire.earlyPending?.documents) continue;
+      hire.earlyPending.documents = hire.earlyPending.documents.filter(item=>!arrived.has(documentItemKey({...item,employee:hire.id})));
+      if (hire.earlyPending.documents.length) continue;
       const statusField = org.earlyKeepsEmployeeStatus === true;
-      if (matchesEarlyButManager(hire,statusField)) hire.early = earlyLinkOf(hire.earlyPending);
-      else employees.push({employee:hire.id,name:effectiveHire(hire).name,status:'differs',
+      if (!finishComing(hire,statusField)) employees.push({employee:hire.id,name:effectiveHire(hire).name,status:'differs',
         message:'Its record here is not the same as Early\'s, so the next sign-in asks which to keep'});
-      delete hire.earlyPending;
     }
     editOrg();
     return {documents:results,...(employees.length ? {employees} : {})};
@@ -2230,9 +2332,9 @@ function execute(command, args, options, locked = false) {
       return outputSyncOperation(command, args, data);
     case 'save-download': {
       // Internal to download: tasks, then outputs, then AI employee documents.
-      const {documents = [],waiting = [],...rest} = args;
+      const {documents = [],...rest} = args;
       const result = outputSyncOperation(command, rest, data);
-      return documents.length ? {...result,...saveEarlyDocuments(documents,args.expected.documents ?? {},new Set(waiting))} : result;
+      return documents.length ? {...result,...saveEarlyDocuments(documents,args.expected.documents ?? {})} : result;
     }
     case 'team-from-early': {
       requireThat(args.reviewToken === undefined,'team-from-early reads only; preview the import with import-team');
@@ -2455,7 +2557,9 @@ function execute(command, args, options, locked = false) {
       // Early's list says whether it keeps New hire and workflow count (a list without them wins over
       // a stale record); an empty or missing list leaves it to what an earlier list or save showed.
       const statusField = args.statusField ?? (earlies.length ? earlyKeepsEmployeeStatus(earlies) : org.earlyKeepsEmployeeStatus === true);
-      return {employees:withNameClashes(allHires().filter(hire=>!hire.earlyPending).map(hire=>employeeRecord(hire,statusField)),earlies)};
+      return {employees:withNameClashes(allHires().filter(hire=>!hire.earlyPending &&
+          !leftUnfinished(hire,earlies.find(item=>item.employee === hire.id && savedInEarly(item))))
+        .map(hire=>employeeRecord(hire,statusField)),earlies)};
     }
     case 'mark-person-synced':
       return markSynced('person','person',org.humans,personRecord);
@@ -2480,8 +2584,12 @@ function execute(command, args, options, locked = false) {
     case 'employee-document-sync-state': {
       requireThat(Object.keys(args).every(name=>['employee','summaryField','replacesDefaultField','workflowFieldsField','sourceField'].includes(name)),
         'Employee document sync state takes only employee, summaryField, replacesDefaultField, workflowFieldsField and sourceField');
-      return {documents:documentsOf(args.employee,documentFieldsOf(args)).filter(document=>!stillComing(document.employee)).map(({content,sent,...document})=>
-        withUnsendable(document,documentProblem({...document,replacesDefault:sent.replacesDefault,content})))};
+      return {documents:documentsOf(args.employee,documentFieldsOf(args)).filter(document=>!stillComing(document.employee)).flatMap(({content,sent,...document})=>{
+        const starter = starterOf({...document,content});
+        // A placeholder is never sent; a starter is, unless Early has another (it then comes in instead).
+        return starter === 'placeholder' ? [] : [{...withUnsendable(document,documentProblem({...document,replacesDefault:sent.replacesDefault,content})),
+          ...(starter ? {starter:true} : {})}];
+      })};
     }
     case 'employee-document-event-sync-state': {
       requireThat(Object.keys(args).every(name=>['employee','digests','keys','summaryField','replacesDefaultField','workflowFieldsField','sourceField'].includes(name)),
@@ -2547,6 +2655,9 @@ function execute(command, args, options, locked = false) {
         const document = findDocument(all,id);
         requireThat(document,'There is no '+id.kind+(id.key ? ' '+id.key : '')+' document for '+id.employee);
         requireThat(!stillComing(id.employee),id.employee+' is still being brought in from Early; sign in again to finish it');
+        const starter = starterOf(document);
+        requireThat(starter !== 'placeholder' && !(starter && item.baseRevision > 0),
+          'The '+id.kind+' of '+id.employee+' never came in from Early; sign in again to bring it in');
         return uploadRecord(document,item.baseRevision);
       });
       const digests = record => { const document = findDocument(all,record);
@@ -3977,8 +4088,7 @@ async function download(args, values) {
     ...(request.documents ? {documents:early.remaining.documents.map(({employee,kind,key:docKey = ''})=>({employee,kind,key:docKey,
       localSha256:expected.documents[documentItemKey({employee,kind,key:docKey})]}))} : {})};
   // An AI employee with documents still to come is checked once the last of them is in.
-  const waiting = [...new Set(early.remaining.documents.map(item=>item.employee))];
-  return {...execute('save-download',{tasks:early.tasks,outputs:early.outputs,documents:early.documents,waiting,expected,locations,
+  return {...execute('save-download',{tasks:early.tasks,outputs:early.outputs,documents:early.documents,expected,locations,
     departments:localDepartments},values),remaining};
 }
 
@@ -4190,7 +4300,7 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
   function dispatch(requestedCommand, payload, values) {
       const { command, args } = resolveInvocation(requestedCommand, payload, values.confirm);
       const staff = staffOperations.get(command);
-      requireThat(readOnly.has(command) || personaOperations.has(command) || departmentPreview(command,args) || staff?.preview(args) || values.confirm,
+      requireThat(readOnly.has(command) || personaOperations.has(command) || departmentPreview(command,args) || staff?.preview(args) || command === 'create-company' || values.confirm,
         syncRecord(command) ? SYNC_RECORD_CONFIRM : 'Preview the change and get human approval before passing --confirm');
       const result = command === 'upload-employee-documents' ? uploadEmployeeDocuments(args, values)
         : command === 'upload-tasks' ? uploadTasks(args, values)
@@ -4207,7 +4317,7 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
         : staff ? staff.run(args, values) : execute(command, args, values);
       const finish = result => {
         const reviewed = personaOperations.has(command) || departmentMetadata.has(command) || command==='save-workspace-timezone';
-        if (refreshAfter.has(command) || (reviewed && result.status === 'saved') || (command==='company' && args.action==='add' && result.status==='saved')) {
+        if ((refreshAfter.has(command) && result.status !== 'preview') || (reviewed && result.status === 'saved') || (command==='company' && args.action==='add' && result.status==='saved')) {
           try {
             const { data, company } = openWorkspace(result.workspace ?? values.workspace);
             requireThat(company.id === ((command === 'create-company' || command === 'company') ? result.company.id : values['company-id']),

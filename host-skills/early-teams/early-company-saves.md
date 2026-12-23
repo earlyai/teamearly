@@ -2,6 +2,8 @@
 
 Steps 8–15 of [Company in Early](early-company.md), read right after that kind of save. Step 4 is in [Bring the company in step](early-company-sync.md); steps 1–3 and 5–7 are in [Company in Early](early-company.md).
 
+Pass `expectedCompanyId` in every save and `begin_*` call here, as **Name the company in every save** in [Company in Early](early-company.md) says.
+
 After `start-team`, do step 9 (and 10) for each department it created and steps 11 and 13 for each hire.
 
 8. **Save an approved brief.** After save-context saves the company brief (company-onboard or any
@@ -68,14 +70,14 @@ After `start-team`, do step 9 (and 10) for each department it created and steps 
    `null`. Only the account itself can unlink; for someone else's link, say that person has to do it.
 13. **Save an approved document change.** After a hire, join (or an assign-head that creates an assistant), workflow change, or role edit saves, if the workspace is linked to this Early company: read
    Early's documents with `list_employee_documents` (`employee`; when Early lists none for that
-   employee, once more without it, only to tell `summaryField`, `replacesDefaultField` and `workflowFieldsField`), then that employee's with
-   employee-document-sync-state (`employee`, `summaryField`, `replacesDefaultField` and `workflowFieldsField`, as in **Employee documents** in step
+   employee, once more without it, only to tell `summaryField`, `replacesDefaultField`, `workflowFieldsField` and `sourceField`, all four true when it lists none at all), then that employee's with
+   employee-document-sync-state (`employee`, `summaryField`, `replacesDefaultField`, `workflowFieldsField` and `sourceField`, as in **Employee documents** in step
    4). Send each one whose local `sha256` differs from
    `early.sha256` (or there is no `early`) and whose Early `revision` equals `early.revision` (0
    when Early has none or there is no `early`), as in **Send documents** in step 4. If Early's
    changed meanwhile, leave it for the next sign-in. After a hire, join, assistant-creating assign-head or workflow change, also send its change
    events: run employee-document-event-sync-state with that `employee`, the same `summaryField`,
-   `replacesDefaultField` and `workflowFieldsField`, a download `token` and `keysFor` (`["<employee>"]`),
+   `replacesDefaultField`, `workflowFieldsField` and `sourceField`, a download `token` and `keysFor` (`["<employee>"]`),
    as in step 4's **Early's lists in the utility** (it downloads that employee's keys itself), and save each batch with
    `save_employee_document_events`, as in **Workflow and guidance changes** in step 4. The
    approval of the change covers this; do not ask again and say nothing about where it is kept.

@@ -255,11 +255,26 @@ export async function postWithToken(url, token, body, what, fetchImpl = globalTh
   try { reply = await response.json(); } catch { reply = null; }
   const message = typeof reply?.message === 'string' ? reply.message : Array.isArray(reply?.message) ? reply.message.join('; ') : null;
   if (!response.ok) {
-    const error = new Error('Early did not ' + what + ' (' + response.status + (message ? ': ' + message : '') + ')');
+    const refused = companyRefusal(response.status, reply);
+    const error = new Error(refused ? refused.message
+      : 'Early did not ' + what + ' (' + response.status + (message ? ': ' + message : '') + ')');
     error.status = response.status;
+    if (refused) error.code = refused.code;
     throw error;
   }
   return reply;
+}
+
+/** What an upload says when the team has no company in Early yet: create it first (create-company). */
+export const NO_COMPANY_MESSAGE = 'The company is not set up yet: create it first, then save again';
+/** What an upload or download says when its token was issued for a company the team no longer works in. */
+export const COMPANY_CHANGED_MESSAGE = 'The team works in another company now, so nothing was sent or read: read the company again first';
+/** Early answers 409 with one of these errors when the team has no company, or another one than the token's. */
+export function companyRefusal(status, reply) {
+  if (status !== 409) return null;
+  if (reply?.error === 'no_company') return { code: 'no_company', message: NO_COMPANY_MESSAGE };
+  if (reply?.error === 'company_changed') return { code: 'company_changed', message: COMPANY_CHANGED_MESSAGE };
+  return null;
 }
 
 /** Sends one upload with the single-use token and returns Early's per-task results; never includes the token. */

@@ -133,6 +133,8 @@ For `WRITE_BLOCKED`, `WORKSPACE_LOCKED`, or a save whose dashboard wasn't refres
 ## Connect to your Early account
 
 For sign-in, status or sign-out, follow [Connect to your Early account](early-account.md).
+Whenever an Early tool or upload says the sign-in is no longer valid (for example after the user
+joined another team), follow **Sign-in no longer valid** there, whatever the user was doing.
 
 ## Company in Early
 

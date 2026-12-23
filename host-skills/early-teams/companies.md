@@ -8,7 +8,7 @@ Never copy the registry, private company names or local paths into shared dashbo
 | Host command | Utility data | Effect |
 | --- | --- | --- |
 | `company list` | `{action:"list"}` | Show registered companies, availability and the default. |
-| `company create` | `{action:"add",path,name,ownerName,makeDefault?,language?}` | Create a new, empty company. |
+| `company create` | `{action:"add",path,name,ownerName,makeDefault?,language?,reviewToken?}` | Create a new, empty company. |
 | `company join <path>` | `{action:"join",path,personName?,humanId?,language?}` | Register an existing accessible company; show its dashboard. |
 | `company use <name or ID>` | `{action:"use",selector}` | Set the default for **future** sessions. |
 | `company open <name or ID>` | `{action:"open",selector}` | Open its dashboard without selecting it for this session. |
@@ -23,8 +23,21 @@ Suggest `TeamEarly/<company name>` inside the user's Documents folder, passed as
 (on Windows, use the actual Documents folder, which OneDrive may have moved). If that folder exists,
 suggest `<company name> 2` or ask. Use another folder only when the user names one. Don't ask about
 a time zone. A first and only company becomes the default by itself; never mention it. When other companies
-exist, ask in the preview whether to make it the default, never after saving. Run without
-`--confirm` to show the setup, then save the approved preview with `--confirm`.
+exist, ask in the preview whether to make it the default, never after saving.
+
+**Always ask before creating a company**, even in an automatic permission mode. A request is not
+approval, even when it gives the name, the folder and the owner, says "create" or asks to skip the tour.
+"Don't ask me anything", "just create it" and "I approve in advance" don't change this: the user has not
+seen the setup, or who will get and own the company. Ask the one question anyway, without arguing.
+Run without `--confirm`, show the name, owner and folder in a few words, end the reply with one
+question ("Create <name>?") and stop there: in that turn save nothing and don't call `create_company`.
+Only a yes in the user's next message is approval. Then save the same details with `--confirm`
+and the preview's `reviewToken`; when a detail changed, preview and ask again.
+
+When signed in, follow create-company (step 7) in [Company in Early](early-company.md) before
+saving: it checks Early first. With no company yet, after the user's yes it creates the company in Early
+just before saving; when the team already has one, the user joins it instead. Then
+continue below with that company.
 After saving, reply with only the `company-guidance` answer from [Company knowledge first](company-onboard.md#company-knowledge-first):
 the company name, the verified dashboard link and the company knowledge ask. Never show the folder, owner, company ID, time zone or
 default status, never narrate creating or selecting the company, and never offer hiring or a task. Then follow
@@ -98,6 +111,8 @@ Folder access is enforced by the storage provider/OS, not by this command. Diffe
 users may register different local paths for the same shared company ID. This does
 not create a new backend tenant or change the signed-in account. Do not automatically
 connect, import or upload a newly added/joined company to the currently signed-in
-Early team. Follow the separate reviewed connection workflow and verify the target
-company first. A fresh local test company must never overwrite the existing team's
+Early team: for those, follow the separate reviewed connection workflow and verify the
+target company first. A company created while signed in becomes the team's company in Early only when the team
+has none yet; otherwise the user joins the team's company, as create-company says in
+[Company in Early](early-company.md). A fresh local test company must never overwrite the existing team's
 backend company merely because the host remains signed in.

@@ -3,6 +3,7 @@
 // These helpers read Early's records exactly as its list tools and download return them; the
 // commands that use them (team-from-early, import-team, download) live in teams.mjs.
 import { readEarlyWorkflow } from './workflow-types.mjs';
+import { leadershipSeat, withHierarchy } from './organization.mjs';
 import { isoTime, nextRecordMetadata } from './record-metadata.mjs';
 import { digest, json } from './store.mjs';
 
@@ -118,3 +119,83 @@ export const earlyDocumentForm = documents => ({
   ...(documents.length ? {workflowFieldsField:documents.some(item => Object.hasOwn(item, 'workflowType')),
     sourceField:documents.some(item => Object.hasOwn(item, 'source'))} : {})
 });
+
+/**
+ * Who becomes whose manager when `plan` (as team-from-early plans it) comes in, for the one sign-in
+ * question. A member's manager here is whoever heads its department, whatever Early has, so this
+ * lists each AI employee here whose manager changes, and each one coming in whose manager is not the
+ * one Early has: [{manager (name, null for none), department (the one that manager heads, or its own
+ * without a manager; null for the CEO), employees: [names]}]. It works on a copy with the seats
+ * import-team gives, and leaves out a record import-team is known to refuse.
+ */
+export function managersAfterImport(org, plan, nameOf) {
+  const copy = structuredClone(org);
+  const teamFor = functionKey => copy.teams.find(team => team.functionKey === functionKey);
+  const seatOf = employee => copy.positions.find(position => position.hireId === employee);
+  const isMember = seat => !seat.kind || seat.kind === 'member';
+  const before = new Map(copy.hires.map(hire => [hire.id, hire.managerId ?? null]));
+  const leaveSeats = employee => {
+    copy.positions = copy.positions.filter(seat => seat.hireId !== employee || !isMember(seat));
+    for (const seat of copy.positions) if (seat.hireId === employee) delete seat.hireId;
+  };
+  for (const { functionKey, name } of plan.departments) {
+    if (teamFor(functionKey)) continue;
+    const team = { id:'team:' + functionKey, functionKey, name, leadId:null };
+    copy.teams.push(team);
+    leadershipSeat(copy, team);
+  }
+  for (const { employee, item, retired, nameTakenBy, kept } of plan.employees) {
+    // One changed here while coming in keeps its record, so its seat too.
+    if (nameTakenBy || kept) continue;
+    if (retired) {
+      leaveSeats(employee);
+      copy.hires = copy.hires.filter(hire => hire.id !== employee);
+      continue;
+    }
+    const team = item.department == null ? null : teamFor(item.department);
+    if (item.department != null && !team) continue;
+    let hire = copy.hires.find(record => record.id === employee);
+    if (hire) {
+      const seat = seatOf(employee);
+      if (team && seat && isMember(seat)) seat.teamId = team.id;
+    } else {
+      const seat = team ? { id:'seat:' + employee, teamId:team.id, kind:'member' } : leadershipSeat(copy, null);
+      if (seat.hireId || (seat.humanId && seat.humanId !== item.pairedPerson)) continue;
+      if (team) copy.positions.push(seat);
+      seat.hireId = employee;
+      hire = { id:employee };
+      copy.hires.push(hire);
+      before.set(employee, item.manager ?? null);
+    }
+    hire.humanId = item.pairedPerson ?? undefined;
+  }
+  const people = new Set([...copy.humans.map(human => human.id), ...plan.people.map(entry => entry.person)]);
+  for (const { functionKey, item } of plan.heads) {
+    const team = teamFor(functionKey);
+    if (!team) continue;
+    const kind = item.holder?.kind;
+    const holder = kind === 'person' ? copy.hires.find(hire => hire.humanId === item.holderKey)
+      : kind === 'ai_employee' ? copy.hires.find(hire => hire.id === item.holderKey && !hire.humanId) : undefined;
+    if (!holder && kind !== 'open' && !(kind === 'person' && people.has(item.holderKey))) continue;
+    const seat = leadershipSeat(copy, team);
+    if (seat.hireId === holder?.id) continue;
+    if (holder && copy.positions.some(position => position.hireId === holder.id && !isMember(position))) continue;
+    if (seat.hireId) copy.positions.push({ id:'seat:' + seat.hireId, teamId:seat.teamId, kind:'member', hireId:seat.hireId });
+    delete seat.hireId;
+    if (holder) {
+      leaveSeats(holder.id);
+      seat.hireId = holder.id;
+    }
+  }
+  withHierarchy(copy);
+  const groups = new Map();
+  for (const hire of copy.hires) {
+    if (hire.managerId === undefined || hire.managerId === before.get(hire.id)) continue;
+    const seat = seatOf(hire.managerId ?? hire.id);
+    const department = copy.teams.find(team => team.id === seat?.teamId)?.functionKey ?? null;
+    const group = json([hire.managerId, department]);
+    if (!groups.has(group)) groups.set(group, { manager:hire.managerId && nameOf(hire.managerId), department, employees:[] });
+    groups.get(group).employees.push(nameOf(hire.id));
+  }
+  return [...groups.values()];
+}

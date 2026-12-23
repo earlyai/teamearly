@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {absolute, LEGACY_LOCK_GRACE_MS, readConfig, replaceFile, requireThat, withRecoverableLock} from './store.mjs';
+import {absolute, digest, LEGACY_LOCK_GRACE_MS, readConfig, replaceFile, requireThat, withRecoverableLock} from './store.mjs';
 import {coach} from './coach.mjs';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -47,6 +47,18 @@ function eligibleWelcome(include, language, again=false) {
   }
 }
 
+/** What the user approves when a company is created. The preview returns it, and saving needs it back, so a
+ * company is never created from a request alone. `path` is null for the direct create-company operation. */
+export const companyReviewToken=({name,ownerName,timeZone,path:folder=null,makeDefault=false})=>
+  digest(JSON.stringify(['create-company',name,ownerName,timeZone??null,folder,makeDefault===true]));
+export const COMPANY_PREVIEW_NEXT='Nothing is created yet, in Early either. Show this setup, end your reply with one question asking for approval, '+
+  'and wait for the user\'s answer. A request that already gave every detail, or said not to ask, is not approval: never save in the same turn as this preview. Only then save with this reviewToken and --confirm.';
+export function requireReviewedCompany(args,reviewToken) {
+  requireThat(args.reviewToken===reviewToken,args.reviewToken===undefined
+    ?'Nothing was created. Run this without --confirm, show the user the setup and wait for their approval; then save with its reviewToken. A request that gave every detail, or said not to ask, is not approval'
+    :'The setup changed since the preview, so nothing was created. Preview it and get approval again');
+}
+
 export function companyOperation(args,{config,confirmed,openWorkspace,createCompany,personNamed,personWithId}) {
   const action=args.action??'list';
   requireThat(['list','add','join','use','open'].includes(action),'Use company list, add, join, use or open');
@@ -75,7 +87,7 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
       const dashboard=path.join(data.root,'dashboard','index.html');
       let dashboardUrl=null;
       try {fs.accessSync(dashboard,fs.constants.R_OK); if(fs.statSync(dashboard).isFile()) dashboardUrl=pathToFileURL(dashboard).href;}catch{}
-      return {...entry,name:company.name,status:'available',dashboardUrl};
+      return {...entry,name:company.name,earlyCompanyId:company.earlyCompanyId??null,status:'available',dashboardUrl};
     } catch {return {...entry,status:'unavailable',dashboardUrl:null};}
   }
   function choose(companies,selector) {
@@ -134,7 +146,10 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
       requireThat(!fs.existsSync(requested),'Company add requires a new folder; use join for an existing company');
       // A first company becomes the default without asking.
       const makeDefault=args.makeDefault??firstCompany;
-      if(!confirmed) return {...eligibleWelcome(true,args.language,!firstCompany),status:'preview',action,name:args.name,ownerName:args.ownerName,path:requested,makeDefault};
+      const reviewToken=companyReviewToken({...args,path:requested,makeDefault});
+      if(!confirmed) return {...eligibleWelcome(true,args.language,!firstCompany),status:'preview',action,name:args.name,ownerName:args.ownerName,
+        path:requested,makeDefault,reviewToken,next:COMPANY_PREVIEW_NEXT};
+      requireReviewedCompany(args,reviewToken);
       const created=createCompany({...args,makeDefault:false},requested);
       const entry={id:created.company.id,name:created.company.name,workspace:created.workspace,humanId:created.owner.id};
       companies.push(entry);

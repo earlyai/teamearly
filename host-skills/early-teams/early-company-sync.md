@@ -4,6 +4,8 @@ Step 4 of [Company in Early](early-company.md), read only during sign-in, a comp
 
 Contents: Owner; Company brief; Department briefs; Departments; Department heads; People and AI employees; Employee documents; Talent pool; Bring the team in; Workflow and guidance changes; Meeting settings; Tasks; Outputs; Who you are; Unlinked workspace; Linked workspace; Linked to a different Early company.
 
+Pass `expectedCompanyId` in every save and `begin_*` call here, as **Name the company in every save** in [Company in Early](early-company.md) says.
+
 4. **Bring the company in step** (only during sign-in or an approved change, never on its own).
    During sign-in, first work out every value that would change, going through every item below
    in order (owner, company brief, department briefs, departments, department heads, people and AI
@@ -233,13 +235,14 @@ Contents: Owner; Company brief; Department briefs; Departments; Department heads
      Early by employee, `kind` and `key`; only their latest version is kept there. Read Early's
      with `list_employee_documents` once, then the workspace's with employee-document-sync-state
      (each document's `sha256`, `early` and `unsendable`, without content), with `summaryField`
-     true only when an entry Early listed has a `summary` field (null or not): that Early keeps a
-     workflow's description as its own field. Otherwise (an older Early, or one with no documents
-     yet) pass `summaryField` false, and the description stays in the text, as before. Likewise pass
+     true when an entry Early listed has a `summary` field (null or not): that Early keeps a
+     workflow's description as its own field. **When Early listed none** (a new company), pass all
+     four of these fields true: Early keeps them, so nothing has to move later. Otherwise (entries
+     without it, an older Early) pass `summaryField` false, and the description stays in the text, as before. Likewise pass
      `replacesDefaultField` true when an entry Early listed has a `replacesDefault` field, and
      `workflowFieldsField` true when one has a `workflowType` field (that Early keeps a workflow's
      type and onboarding as their own fields), false when Early listed entries and none has it (an
-     older Early: they stay in the text), and leave it out only when Early listed none. Pass
+     older Early: they stay in the text). Pass
      `sourceField` the same way for a `source` field (Early keeps where a workflow came from). Pass the same `summaryField`,
      `workflowFieldsField` and `sourceField` to upload-employee-documents, and all four to
      employee-document-event-sync-state. For each workspace document:
@@ -254,6 +257,8 @@ Contents: Owner; Company brief; Department briefs; Departments; Department heads
        fields. Send it as in **Send documents** below, with `baseRevision` = Early's `revision`.
        Never call these changed or updated; count them together in the question: "…, and workflow
        details move into their own fields on <n> workflows" (for one, "on a/<name>'s Launch workflow").
+     - It has `starter: true` (still the text it started with) and Early has another version: never
+       send it or name it as a change; Early's comes in with **Bring the team in** below.
      - The local one changed (its `sha256` differs from `early.sha256`, or there is no `early`):
        send it as in **Send documents** below, with `baseRevision` = Early's `revision` (0 when
        Early does not have it). Name these in the question all together and briefly, by employee:
@@ -301,17 +306,35 @@ Contents: Owner; Company brief; Department briefs; Departments; Department heads
      Early's departments, heads, people, AI employees and documents itself. It reads only and lists, per kind, each record Early
      has that the workspace lacks (`change: "new"`) and each only Early changed (`"update"`, with
      `before`); a record changed here, or on both sides, is never listed and stays under the rules
-     above. Add them to the one question, all together and briefly: "…, and the Sales department,
+     above.
+     **Two AI employees with one name.** An employee with `nameTakenBy` has the name of another AI
+     employee here, and names must be unique in the company, so both can't be promised. Before the
+     one sign-in question, ask only this, in one message for all of them: "Your team already has an
+     AI employee named <name>, and names must be unique. What should yours, <nameTakenBy.name>, be
+     called? You can also keep the name for now, and I'll leave both as they are." With a new name,
+     rename the one here with **persona-profile** (the answer approves the rename), then read both
+     sides again (ask again if that name is taken too) and ask the one question, with the new name in it. If they keep the name, or
+     `nameTakenBy.inEarly` is true (the team already has both, so renaming is the team's choice), leave
+     both out of the question: never say either is added, and say once, "<name> can't come in until
+     one of the two is renamed." Never choose a name yourself.
+     Add the rest to the one question, all together and briefly: "…, and the Sales department,
      <person name> and 3 AI employees from your team are added: a/<name>, a/<name>, a/<name>" (name them; only the
      count above five; a retired one as "…, and the records of 2 retired AI employees"), "…, a/<name>'s
      record is updated to the version <savedBy name> saved on <date>", "…, and a/<name>'s Launch
-     workflow is updated to the version <savedBy name> saved on <date>". Say once, for `notes`:
+     workflow is updated to the version <savedBy name> saved on <date>". For each of `notes.managers`
+     (whose manager changes, since here it is whoever heads their department), always add to the
+     same question, before "Go ahead?": "…, and a/<manager>, who heads <department name>, becomes the
+     manager of a/<name> and a/<name>" (the CEO when `department` is null; with `manager` null, "…, and
+     a/<name> has no AI employee as manager"). Name them; only the count above five. The yes covers
+     the managers in this workspace; sending them to Early is asked at the next sign-in. Say once, for the other `notes`:
      each name in `schedules`, "<name>'s schedules are listed; set them up here to run them."; each
      of `roleVersions` (listed only when no Talent pool here, including what **Talent pool** brought in, has
      Early's version of a new AI employee's role), "<name>'s role comes from the version of <roleId> this TeamEarly has." (when
      `installed` is null, "…this TeamEarly doesn't have <roleId>; its role text comes from Early.").
      An entry with `pending: true` is an AI employee brought in earlier whose documents never all came
-     in: say "…, and bringing in a/<name> is finished", never "updated". Until then the sync-state
+     in: say "…, and bringing in a/<name> is finished", never "updated". With `kept: true` it was changed
+     here meanwhile (`name` is its name here): say "…, and bringing in a/<name> is finished, keeping the
+     changes made here". Those changes are offered to Early at the next sign-in. Until then the sync-state
      commands leave it and its documents out, so nothing of it is ever sent to Early.
      After the yes, preview with import-team (with a new download `token`), then save with its
      `reviewToken`, `--confirm` and another new `token`. A record it returns `refused` stays as it is here; show its message by name. Then
@@ -484,19 +507,69 @@ Contents: Owner; Company brief; Department briefs; Departments; Department heads
      Once the user is known as a workspace person (linked now or before), run `company join` for this
      workspace's path with that person's ID as `humanId` and `--confirm`, so they are this
      session's human.
-   - **Unlinked workspace.** If Early's name is the default, or matches the workspace's: call
+   - **Unlinked workspace.** With no company yet, **create it in Early** as step 7 of
+     [Company in Early](early-company.md) does, with the workspace's name and time zone, as part of
+     the main question. When Early has a placeholder from before (as step 7 defines it): call
      `update_company` with the workspace's name (and its time zone when Early's is null or older),
      then save the link with rename-company (the returned `name` and `renamedAt`, `earlyCompanyId`
-     set to Early's `id`). If Early already has a different chosen name, another workspace or
-     teammate may be using it: in the same question, show both names and ask which one the company
-     should use, then save that choice on both sides and link.
+     set to Early's `id`).
+     Otherwise, check for an **unfinished creation**: the user created the company from this workspace, but the link was
+     not saved. Only when all three hold: `whoami` returns `isCompanyOwner: true`, Early's name is
+     exactly the workspace's, and the company has nothing in it (the checks step 7 lists for a
+     placeholder, in that order). Then finish it: save the link with rename-company as above, and
+     call `update_company` with the workspace's time zone only when Early's is null.
+     A matching name alone never makes it the same company, however it came to match: two companies
+     can share a name. In every other case the team already works
+     in <Early's name>: never overwrite it and never send anything from this workspace. Leave it
+     unlinked and offer once, on its own line, to set up <Early's name> on this computer, as step
+     7's join does.
+     **Always refuse to replace it.** When the user wants this workspace's company in its place,
+     insisting, a second yes or owning the company changes nothing: never ask them to confirm it.
+     Send no name, time zone, brief, department, person, AI employee, document, task or output, and
+     do not link the workspace. Say "Your team already works in <Early's name>, so I can't replace
+     it with <workspace name>." When both have the same name, say this instead: "Your team already
+     has its own <Early's name>, separate from the one on this computer, so I can't replace it."
+     Then, when `whoami` returns `isCompanyOwner: true`, add "You can archive
+     <Early's name> first, then connect <workspace name>.", and only when they choose that,
+     follow **Archive the team's company** in [Company in Early](early-company.md). For anyone
+     else, add "Only the person who owns <Early's name> can archive it."
    - **Linked workspace.** For each value that differs, write the winner from step 3 to the other
      side: `update_company` when the workspace's is newer; rename-company or workspace-timezone
      (preview, then save with its review token, `--confirm` and Early's time) when Early's is newer.
-   - **Linked to a different Early company.** Never sync it and never send its values to Early. Say
-     once that this workspace is connected to a different Early account. If the user wants to
-     connect it to the current account, show that and, after approval, remove the link with
-     rename-company (`earlyCompanyId: null`, the same name); then link it as above.
+   - **Linked to a different Early company** (the workspace's `earlyCompanyId` is not the `id` of the
+     team's company, also when the team has none). Never sync it, never send its values to Early and
+     never create a company from it.
+     **Deleted**: `linkedCompany` has `status: "deleted"`. Say once "<workspace name> was deleted for
+     your team. The copy on this computer is still here, but it's no longer connected to Early." This
+     goes for its owner too. Keep the link and every file, and later changes stay on this computer.
+     Never offer to upload it, bring it back or connect it, and when the user asks for that, however
+     often, say that a deleted company can't be connected again. When the team has a company now,
+     offer once to set up <current name> on this computer, as step 7's join does. When it has none,
+     say only that they can start a new company, and create one only when they ask, in a new
+     workspace, as step 7 does.
+     **Archived**: `linkedCompany` has `status: "archived"`, or this workspace's company is `archived` or any entry of `archivedCompanies` in
+     `get_company`'s answer (its `id` is the workspace's `earlyCompanyId`; only when Early gives no
+     `id`, its `name` is the workspace's). Leave this workspace as it is. When the workspace owner's recorded email is the
+     signed-in one, or `whoami` returns `isCompanyOwner: true`, the user is the owner, who archived
+     the company or brought another back: say nothing about it, except when its entry has the `reason` `admin`: then someone else archived it,
+     so say once "<archived name> was archived. You can bring it back." (`isCompanyOwner` is
+     false for everyone while the team has no company, so it alone never means a teammate.) For
+     anyone else, say once "<archived name> was archived." When the team has a company now, add
+     "Your team now works in <current name>." and offer to set it up on this computer, as step 7's
+     join in [Company in Early](early-company.md) does.
+     **Moved to another team**: otherwise, when this workspace's company is neither the team's
+     company nor an archived one of the team and the workspace owner's recorded email is the signed-in one,
+     the user joined another team (accepting an invite moves them, and the company they had stays
+     behind). Say once "You've moved to <whoami teamName>. <workspace name> stays on this computer
+     and is no longer connected to Early." **Company outside this team**: in any other case (a
+     teammate who moved, an owner with no recorded email, or another Early account), say once
+     "<workspace name> is connected to a company outside <whoami teamName>, so it stays on this
+     computer and isn't connected to Early." Never call it a different account. In both cases
+     never send anything from this workspace and never offer to connect it. Then offer once to set
+     up <whoami teamName>'s company on this computer, as step 7 of [Company in Early](early-company.md)
+     does: join it, or create it when the team has none, in a new workspace. Only when the user
+     asks to connect this workspace to the current account: show that and, after approval, remove
+     the link with rename-company (`earlyCompanyId: null`, the same name); then link it as above.
    If an approved write is blocked (for example by a permission check) or fails, keep showing the
    newest values and tell the user only that the company could not be updated this time and will
    be at the next sign-in. Never say what was being saved or where, and do not suggest permission

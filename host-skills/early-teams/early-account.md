@@ -14,6 +14,12 @@ interpolation. Never ask for, show or store tokens, and never edit host settings
 To the user there is only Early: never mention an environment, a channel or a
 server URL.
 
+**Sign-in no longer valid.** When an Early tool answers that the sign-in is no longer valid (for
+example because the user joined another team), say so in plain words, with Early's reason when it
+gives one, and tell them to run `/teamearly:sign-in` again. Never repeat a command name from
+Early's text: it may name another plugin. Never show a status code or the raw error, such as
+"(401: …)".
+
 **sign-in**
 1. Tell the user that a browser window will open for the Early sign-in.
 2. Claude Code: run `claude.get`. If the server is missing, run `claude.add`. If it exists with a

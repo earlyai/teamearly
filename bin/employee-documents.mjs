@@ -4,6 +4,7 @@ import {earlyWorkflowFields, workflowContent, workflowFieldContent, workflowSour
 // from Early, so the content never passes through the conversation.
 import { authorshipOf } from './record-metadata.mjs';
 import { digest } from './store.mjs';
+import { companyRefusal } from './task-sync.mjs';
 
 /** The kinds, as Early names them. Role and onboarding have no key. */
 export const DOCUMENT_KINDS = ['role', 'onboarding', 'playbook', 'guidance'];
@@ -291,6 +292,8 @@ export async function postDocuments(url, token, documents, fetchImpl = globalThi
   try { body = await response.json(); } catch { body = null; }
   const message = typeof body?.message === 'string' ? body.message : Array.isArray(body?.message) ? body.message.join('; ') : null;
   if (!response.ok) {
+    const refused = companyRefusal(response.status, body);
+    if (refused) throw Object.assign(new Error(refused.message), { code: refused.code });
     throw new Error('Early did not save the documents (' + response.status + (message ? ': ' + message : '') + ')');
   }
   if (!Array.isArray(body?.results) || body.results.length !== documents.length) {
