@@ -38,7 +38,9 @@ Early's text: it may name another plugin. Never show a status code or the raw er
    If the host reports that the endpoint was not found (404), Early sign-in is not available yet: say so, run `claude.remove` (Codex: `codex.remove`) and stop.
 4. If the server's `whoami` tool is available in this session, call it and report the account and
    team. When `--backend` returns `signInRequired: true`, also call `begin_download` and pass its
-   token to the utility's `verify-sign-in` (no workspace), which lets company work start; then, when
+   token to the utility's `verify-sign-in` (no workspace), which lets company work start (if
+   `begin_download` refuses with `company_required`, call it again with the `id` from `get_company` as
+   `expectedCompanyId`); then, when
    `--version` gives `talentPoolDir: null`, bring the Talent pool in as the **Talent pool** step of
    [Bring the company in step](early-company-sync.md) describes, without workspace flags when no
    workspace is selected, so a new user's first company can hire. Otherwise
@@ -49,6 +51,8 @@ Early's text: it may name another plugin. Never show a status code or the raw er
    sign-in; see
    [Bring the company in step](early-company-sync.md). When that would change anything, ask the one
    question it describes before writing; when nothing differs, do not ask.
+   - When `workspace` returns `active.savesInEarly: true` for it, follow **At sign-in** in
+     [Work directly in Early](early-direct.md) instead, and ask nothing about its records.
    - With `storage: "backend"` but no workspace selected in this conversation, say in one plain
      line why the company was left alone, then offer to pick one: "No company was selected, so
      sign-in only connected your account. Tell me which company to use and I'll finish connecting

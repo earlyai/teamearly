@@ -1,5 +1,8 @@
 # Company in Early
 
+**Not for a company that Early keeps:** when `workspace` returns `active.savesInEarly: true`, follow
+[Work directly in Early](early-direct.md) instead of this file.
+
 Brief synchronization is an explicit full-context operation: pass `full:true` to
 `read-context` for the exact assembled text and its Early link. Normal session
 reads omit that flag and return the index only. Importing a brief splits it into
@@ -65,24 +68,34 @@ meeting-workflow) lists them, nulls included; a head also passes `holderKey`. Wh
 (`active.createdAt`). None is part of a digest. Employee documents and briefs carry them in the
 plugin's own upload, so pass nothing extra for them.
 
-**Name the company in every save.** The team can switch companies while you work. In every
-`update_company`, `save_*`, `link_person`, `unlink_person`, `begin_*_upload` and `begin_download`
-call for a workspace, pass `expectedCompanyId` when the tool lists it: the workspace's own
+**Name the company in every call.** The team can switch companies while you work, and some users
+belong to several. In every call for a workspace that reads or saves company data (`get_*`, `list_*`,
+`save_*`, `link_person`, `unlink_person`, `update_company`, `reset_company`) or that begins an upload
+or a download (`begin_*`), pass `expectedCompanyId` when the tool lists it: the workspace's own
 `earlyCompanyId`, never an `id` you read again later. Only while the workspace is not linked yet,
-use the `id` of the company that you just created or that the user approved connecting to. Leave it
-out for the Talent pool and for verify-sign-in, which belong to no company. A refusal with
-`company_changed` or `no_company` means nothing was saved: follow step 8, and never repeat the call
-with another ID or without one.
+use the `id` of the company that you just created or that the user approved connecting to, and before
+that the `id` `get_company` returned (leave it out while the team has no company). For `whoami` and
+`get_company` themselves, follow step 2. For verify-sign-in's `begin_download`, leave it out: only when
+that refuses with `company_required`, name the `id` from `get_company`. The Talent pool tools (`*_talent_pool_*`) belong to no
+company. A refusal with `company_changed` or `no_company` means nothing was read or saved: follow
+step 8, and never repeat the call with another ID or without one. `company_required` means the call
+named no company: nothing was read or saved; make it once more with the ID.
 
 1. **Signed out.** If the server's `get_company` tool is not available, use the workspace's values
    and handle renames and time zone changes locally, as in the commands table, after the user
    approves. Do not ask the user to sign in for this. With `signInRequired: true` there is no
    signed-out mode: the user signs in first (see Sign-in required in the TeamEarly skill).
 2. **Read the company.** When signed in, call `get_company` with `ifExists: true` (always pass it)
-   and, for a linked workspace, its `earlyCompanyId` as `linkedCompanyId` when the tool takes it,
    once a workspace is selected, before you name the company, its time zone, or handle a request
-   about either. With no workspace selected, just report Early's values; never select the saved
-   default workspace for this. **No company yet**: it returns `company: null` until someone on the
+   about either. **For a linked workspace, pass its `earlyCompanyId` twice, in the first read too**:
+   as `expectedCompanyId` (the company to read) and as `linkedCompanyId` (what became of it), each
+   when the tool takes it. Neither stands in for the other: `linkedCompanyId` alone reads whichever
+   company the user works in now. If you left one out, read again with both before you use the answer. With no workspace selected, just report Early's values; never select the saved
+   default workspace for this. If it refuses with `company_changed`, the workspace's company is not
+   one of the user's: call it once more without `expectedCompanyId` (keep `linkedCompanyId`), only to learn which company they
+   have, and treat the workspace as linked to a different Early company. Pass `whoami` the same
+   `expectedCompanyId` (none after that refusal), so that `teamName` and `isCompanyOwner` are about
+   that company. **No company yet**: it returns `company: null` until someone on the
    team creates one. Then name no company in Early, never call `update_company` (it would make one
    named after the team), and create it only as step 7 says, when the user creates, renames or
    connects a company. "No company yet" is only for an unlinked workspace, or none. A workspace whose
@@ -190,7 +203,8 @@ with another ID or without one.
      **Create it in Early before saving**: once the user approves the preview in their
      next message (the request itself is never approval, even with "don't ask me, just create it":
      this gives the whole team a company, so they must see that first), call
-     `create_company` with the name (the preview has no time zone), then save the workspace with
+     `create_company` with the name (the preview has no time zone; when the tool takes
+     `replacesCompanyId` and the team has archived companies, also the `id` of the one archived last), then save the workspace with
      `--confirm`, save the link with rename-company (the returned `name` and `renamedAt`,
      `earlyCompanyId` set to its `id`), call `update_company` with the saved workspace's
      `timeZone`, and run link-owner with the signed-in email: the user owns it. Say nothing about
@@ -215,7 +229,8 @@ with another ID or without one.
      set it up here." When the user asked for a different name, say first that <their name> is not
      created because the team already has a company. If a company on this computer (company list) has Early's `id` as its
      `earlyCompanyId`, select it; a company that only shares the name is a different company.
-     Otherwise create the workspace with Early's name, in a folder named after it
+     Otherwise, when `get_company` returns `migratedAt`, follow **Open it on a new computer** in
+     [Work directly in Early](early-direct.md) and create nothing. Otherwise create the workspace with Early's name, in a folder named after it
      (`TeamEarly/<Early's name>`), saving with the preview's `reviewToken` without asking (the team
      already has this company; this only sets it up on this computer), with the user as its owner locally, link it with rename-company
      (`earlyCompanyId` set to Early's `id`; the names match, so nothing is asked), then bring it in
@@ -223,6 +238,9 @@ with another ID or without one.
      Early and runs its owner steps, link-owner included), following
      [Bring the company in step](early-company-sync.md).
    A returned `welcome` still opens the reply, word for word (Welcome first in the main skill).
+   **Update needed.** When a save or an upload is refused with `update_required`, the team now saves this company directly in
+   Early, and this TeamEarly can't. Nothing was sent, and the change stays on this computer. Never send it again another way. Say once
+   "Your team's company needs a newer TeamEarly before this can be saved for the team." and offer the **update** workflow.
 8. **Save approved changes.** Right after an approved brief, department, head, person or AI employee,
    document, meeting-settings or task change saves, or when a user asks to remove their link to a
    person, follow steps 8–15 in [Save approved changes to Early](early-company-saves.md).

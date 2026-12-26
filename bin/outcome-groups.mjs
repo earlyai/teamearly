@@ -14,8 +14,12 @@ export function outcomeGroup(entry, onInvalid) {
   return entry.dir[2];
 }
 
+// Names that are not written like ordinary words.
+const spelled = {gtm:'GTM', soc2:'SOC 2'};
 export function outcomeGroupLabel(group) {
-  return group.split('/').map(part => part.replace(/[-_]+/g, ' ').replace(/^./u, char => char.toUpperCase())).join(' / ');
+  return group.split('/').map(part => part.replace(/[-_]+/g, ' ')
+    .replace(/^./u, char => char.toUpperCase())
+    .replace(/\b(?:gtm|soc2)\b/gi, word => spelled[word.toLowerCase()])).join(' / ');
 }
 
 export function outcomeGroups(data, fn) {

@@ -294,7 +294,8 @@ it reaches Early the next time the task is sent.
 Preview each file-changing operation and get human confirmation before using the confirm flag.
 The exceptions: in simple work, the request and the user's answer confirm start-task, save-output
 and approve-output; and bringing a company in step during sign-in or an approved change, see
-[Company in Early](early-company-sync.md).
+[Company in Early](early-company-sync.md). A company that Early keeps follows
+[Work directly in Early](early-direct.md) instead.
 Successful workspace saves also refresh the derived dashboard. If a write returns dashboardWarning,
 report that the record was saved but the dashboard needs a separate refresh; do not repeat the write.
 When the result is `dashboardStatus: "update-required"`, tell the user the task or record was

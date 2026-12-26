@@ -4,6 +4,8 @@
 // outcome-visibility.json ({visible, recordMetadata}), is kept in step with the record: the local
 // dashboard's buttons and earlier plugin versions write only that file, so when it disagrees with
 // the record it is the newer local choice, and it is carried into the record on the next save or sync.
+import fs from 'node:fs';
+import path from 'node:path';
 import { isoTime } from './record-metadata.mjs';
 import { json } from './store.mjs';
 import { isWorkingOutput } from './output-kind.mjs';
@@ -13,6 +15,11 @@ export const VISIBILITY_FILE = 'outcome-visibility.json';
 
 /** The record's own choice: true, false, or undefined when it has none. */
 export const recordVisible = record => typeof record?.visibility?.visible === 'boolean' ? record.visibility.visible : undefined;
+
+/** When a choice made with the dashboard's buttons was made, which its file does not say: when the file was written. */
+export const choiceTime = (data, dir) => new Date(Math.min(writtenAt(data, [...dir, VISIBILITY_FILE]), Date.now()));
+/** When a file of the company was last written, by this computer's clock. */
+export const writtenAt = (data, parts) => Math.round(fs.statSync(path.join(data.root, ...parts)).mtimeMs);
 
 /**
  * The visibility file beside an output: undefined when there is none, {invalid: true} when it can't

@@ -1,5 +1,5 @@
 {
-  "description": "Shows a notice when a newer TeamEarly build is available.",
+  "description": "Shows a notice when a newer TeamEarly build is available, and makes sure calls to Early name the right company.",
   "hooks": {
     "SessionStart": [
       {
@@ -18,6 +18,42 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/update-hook.mjs\" UserPromptSubmit",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__(early-teams|early-teams-test|teamearly|teamearly-test)__(get_company|whoami)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/company-hook.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__(early-teams|early-teams-test|teamearly|teamearly-test)__(get_company|whoami)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/company-hook.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "^mcp__(early-teams|early-teams-test|teamearly|teamearly-test)__(get_company|whoami)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/company-hook.mjs\"",
             "timeout": 10
           }
         ]

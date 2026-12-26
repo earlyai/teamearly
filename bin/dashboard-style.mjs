@@ -51,20 +51,40 @@ main{width:100%;min-width:0;max-width:1640px;margin:0 auto;padding:28px 28px 44p
 .outcome-pin[aria-pressed=true]{background:var(--lime);color:var(--te-color-text)}
 .outcome-search-toggle svg,.outcome-pin svg{width:17px;height:17px}
 #outcomes .outcome-directory{background:none;border:0;border-radius:0;padding:0}
-.outcome-dept{--outcome-dept:var(--te-color-dept-default)}
-.outcome-dept[data-function=marketing]{--outcome-dept:var(--te-color-dept-marketing)}
-.outcome-dept[data-function=product]{--outcome-dept:var(--te-color-dept-product)}
-.outcome-dept[data-function=professional-services]{--outcome-dept:var(--te-color-dept-services)}
-.outcome-dept[data-function=engineering]{--outcome-dept:var(--te-color-dept-engineering)}
-.outcome-dept[data-function=compliance]{--outcome-dept:var(--te-color-dept-compliance)}
+.outcome-dept,.outcome-row{--outcome-dept:var(--te-color-dept-default)}
+:is(.outcome-dept,.outcome-row)[data-function=marketing]{--outcome-dept:var(--te-color-dept-marketing)}
+:is(.outcome-dept,.outcome-row)[data-function=product]{--outcome-dept:var(--te-color-dept-product)}
+:is(.outcome-dept,.outcome-row)[data-function=professional-services]{--outcome-dept:var(--te-color-dept-services)}
+:is(.outcome-dept,.outcome-row)[data-function=engineering]{--outcome-dept:var(--te-color-dept-engineering)}
+:is(.outcome-dept,.outcome-row)[data-function=compliance]{--outcome-dept:var(--te-color-dept-compliance)}
 .outcome-dept>summary h3{display:flex;align-items:center;gap:8px}
 .outcome-dept>summary h3::before{content:'';width:7px;height:14px;border-radius:3px;background:var(--outcome-dept)}
-.outcome-category{margin:14px 0}
+/* Folder groups sit inside their department: indented along its line, each named in its own color. */
+.outcome-category{margin-inline-start:3px;padding:4px 0 10px;padding-inline-start:14px;border-inline-start:2px solid color-mix(in srgb,var(--outcome-dept) 30%,white)}
 .outcome-category[hidden]{display:none}
-.outcome-category h4{margin:0 0 8px;font-size:.875rem;color:var(--muted);text-align:start}
-.outcome-approver{position:relative;display:inline-flex;align-items:center;vertical-align:middle}.outcome-approver .avatar{background:var(--te-color-charcoal-raised);color:var(--te-color-on-dark)}
-.outcome-approver .approver-tooltip{display:none;position:absolute;z-index:2;bottom:calc(100% + 6px);inset-inline-start:0;padding:4px 8px;border-radius:5px;background:var(--te-color-text);color:var(--te-color-panel);white-space:nowrap;font-size:12px}
-.outcome-approver:is(:hover,:focus) .approver-tooltip{display:block}
+.outcome-category h4{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:.82rem}
+.outcome-category .outcome-rows{margin:0}
+.outcome-group-count{font-weight:400;color:var(--muted)}
+.outcome-group{--group:#1f5fa8;min-width:0;padding:1px 8px;border-radius:999px;font-size:.75rem;font-weight:600;line-height:1.5;color:var(--group);background:color-mix(in srgb,var(--group) 15%,white);overflow-wrap:anywhere}
+.outcome-category h4 .outcome-group{font-size:.82rem}
+.outcome-group[data-color="2"]{--group:#a3440a}
+.outcome-group[data-color="3"]{--group:#2a6e35}
+.outcome-group[data-color="4"]{--group:#6a3fb0}
+.outcome-group[data-color="5"]{--group:#735a00}
+.outcome-group[data-color="6"]{--group:#a82a63}
+.outcome-group[data-color="7"]{--group:#0b6a72}
+.outcome-group[data-color="8"]{--group:#4d5a68}
+.outcome-latest[hidden],.outcome-category .outcome-meta .outcome-group{display:none}
+#outcomes .outcome-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.outcome-main .feed-task-heading{align-items:flex-start}.outcome-meta time{white-space:nowrap}
+/* A card's details wait a second, so moving across the page stays calm. Keyboard focus shows them at once. */
+.outcome-details{position:absolute;z-index:5;top:calc(100% + 4px);inset-inline-start:0;width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:var(--te-color-panel);box-shadow:0 6px 20px #272a2f26;font-size:.82rem;color:var(--muted);overflow-wrap:anywhere;pointer-events:none;visibility:hidden}
+.outcome-details strong{display:block;color:var(--te-color-text);font-weight:600}.outcome-details p{margin:4px 0;color:var(--te-color-text)}.outcome-details>div{margin-top:4px}
+.outcome-approval{display:flex;align-items:center;gap:6px}.outcome-approval .avatar{background:var(--te-color-charcoal-raised);color:var(--te-color-on-dark)}
+.outcome-row:hover>.outcome-details{visibility:visible;transition:visibility 0s 1s}
+.outcome-row:has(.outcome-title:focus-visible)>.outcome-details{visibility:visible;transition:none}
+#outcomes.editing .outcome-details,.outcome-row:has(.runs:not([hidden])) .outcome-details{visibility:hidden}
+@media(hover:none){.outcome-row:hover>.outcome-details{visibility:hidden}}
 .outcome-rows{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #outcomes .outcome-row{grid-template-columns:38px minmax(0,1fr) auto;grid-template-rows:1fr auto;align-content:stretch;align-items:start;gap:8px 10px;margin:0;padding:9px;min-height:76px;background:white;border:1px solid var(--line);border-radius:7px}
 #outcomes .outcome-row:hover{border-color:var(--outcome-dept)}
@@ -72,7 +92,7 @@ main{width:100%;min-width:0;max-width:1640px;margin:0 auto;padding:28px 28px 44p
 .outcome-glyph{display:grid;place-items:center;grid-column:1;grid-row:1/3;align-self:start;width:38px;height:38px;border-radius:6px;color:var(--outcome-dept);background:color-mix(in srgb,var(--outcome-dept) 13%,white)}
 .outcome-glyph svg{width:20px;height:20px}
 .outcome-main{grid-column:2;grid-row:1}
-#outcomes .outcome-meta{grid-column:2;grid-row:2;justify-self:start;text-align:left;min-width:0;white-space:normal}
+#outcomes .outcome-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;grid-column:2;grid-row:2;justify-self:start;text-align:left;min-width:0;white-space:normal}
 .outcome-pin{grid-column:3;grid-row:1;align-self:start}
 #outcomes.editing .outcome-pin{visibility:hidden}
 #outcomes .outcome-row[hidden]>.outcome-pin,#outcomes:not(:has(.outcome-view:not([hidden]))) .outcome-pin{display:none}

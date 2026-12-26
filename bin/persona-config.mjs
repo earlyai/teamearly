@@ -2,7 +2,7 @@ import {readWorkflowContent} from './workflow-types.mjs';
 import { assistantSettings } from './assistant-setup.mjs';
 import { nextRecordMetadata } from './record-metadata.mjs';
 import { assistantProfile, assistantPlaybook, assistantPlaybooks, unknownWorkflowMessage } from './personal-assistant.mjs';
-import { digest, json, key } from './store.mjs';
+import { digest, json, key, parseRecord } from './store.mjs';
 import { DOCUMENT_CONTENT_MAX_LENGTH, DOCUMENT_TITLE_MAX_LENGTH, WORKFLOW_SUMMARY_MAX_LENGTH, EMPLOYEE_NAME_MAX_LENGTH, EMPLOYEE_TITLE_MAX_LENGTH,
   EMPLOYEE_RESPONSIBILITIES_MAX_LENGTH, lineProblem, refuse, textProblem, topicLineProblem } from './early-limits.mjs';
 
@@ -117,8 +117,9 @@ export function personaRepository(data) {
     load(id) {
       const raw = data.read(configFile(data, id), true);
       if (raw === undefined) return { version: 1, revisions: [] };
-      const state = JSON.parse(raw);
-      check(state.version === 1 && Array.isArray(state.revisions), 'invalid-storage', 'Unsupported persona configuration record');
+      const state = parseRecord(raw, configFile(data, id));
+      check(state.version === 1 && Array.isArray(state.revisions), 'invalid-storage',
+        'Unsupported persona configuration record: ' + configFile(data, id).join('/'));
       return state;
     },
     save(id, state) { data.write(configFile(data, id), json(state)); }
@@ -321,12 +322,45 @@ export function showsOnboard(view, tasks = [], org) {
     step.status === 'done' && step.kind !== 'review' && step.actualContributorIds?.includes(view.hireId)));
 }
 
+const FIRST_TASK_METHOD = 'Learn the company inputs, working conventions, expected result and quality checks for the first repeatable task. Retain reusable company instructions as the method develops.';
+const TEAM_METHOD = 'Use company and department goals, responsibilities, knowledge and existing team coverage to identify role gaps and priorities. Recommend talent-pool roles first; propose a custom role when none fits. Build and maintain a team hiring and training plan as the department learns.';
+const ONBOARDING_SUMMARIES = {lead:'Build and train the team around company and department goals.', first:'Learn through a first real task and save the company method.'};
+
+/**
+ * The onboarding workflow a new hire starts with, before anyone teaches it: a department head's (`lead`) or
+ * anyone else's. When this wording changes, isOnboardingStarter must keep recognising the old one too.
+ */
+export const onboardingStarter = ({title, lead = false, roleTitle, responsibilities}) => ({
+  content:'# ' + title + '\n\n' + (lead ? TEAM_METHOD : 'Role: ' + roleTitle + '\n\n' + responsibilities + '\n\n' + FIRST_TASK_METHOD) + '\n',
+  summary:lead ? ONBOARDING_SUMMARIES.lead : ONBOARDING_SUMMARIES.first
+});
+
+/** Whether a workflow still has the text of onboardingStarter: its role and responsibilities may have changed since. */
+function isOnboardingStarter({title, summary, content}) {
+  if (summary && !Object.values(ONBOARDING_SUMMARIES).includes(summary)) return false;
+  const heading = '# ' + title + '\n\n';
+  if (!content.startsWith(heading)) return false;
+  const method = content.slice(heading.length).trimEnd();
+  return method === TEAM_METHOD || (method.startsWith('Role: ') && method.endsWith('\n\n' + FIRST_TASK_METHOD));
+}
+
+/**
+ * Whether an onboarding workflow that came in from Early was edited on another computer. An edit can keep
+ * the starter's first and last lines, so a change after it was created tells too, unless that change only
+ * archived it. Without both times (an older record), only its text tells. `entry` is the version brought in.
+ */
+function editedElsewhere(entry, book) {
+  if (!isOnboardingStarter(book)) return true;
+  const {createdAt, updatedAt} = entry.recordMetadata ?? {};
+  return !book.archived && Date.parse(updatedAt) > Date.parse(createdAt);
+}
+
 /**
  * Onboarding placeholders left over once an AI employee is no longer new: never completed or customized. A person
  * approves archiving each one (pendingWorkflowRecords); until then the dashboard and workflow lists hide it.
  */
-export function leftoverOnboardingIds(view, tasks = []) {
-  if (view.linkedToHuman || showsNewHire(view, tasks)) return new Set();
+export function leftoverOnboardingIds(view, tasks = [], {noLongerNew = false} = {}) {
+  if (view.linkedToHuman || (!noLongerNew && showsNewHire(view, tasks))) return new Set();
   const completed = new Set(view.state.revisions.filter(entry=>entry.target.kind==='playbook' && entry.after?.onboardingTaskId)
     .map(entry=>entry.target.playbookId));
   // An approved edit makes the placeholder a company method, even without a completed first task.
@@ -334,6 +368,12 @@ export function leftoverOnboardingIds(view, tasks = []) {
     entry.action === 'edit' && !entry.bookkeeping && entry.before && entry.after &&
     ['title','content','summary'].some(field=>entry.before[field] !== entry.after[field]))
     .map(entry=>entry.target.playbookId));
+  // An edit made on another computer comes in from Early as the workflow itself, with no edit here.
+  for (const entry of view.state.revisions) {
+    const {target,broughtIn} = entry;
+    const book = broughtIn && target.kind === 'playbook' && view.getPlaybook(target.playbookId);
+    if (book && editedElsewhere(entry,book)) customized.add(target.playbookId);
+  }
   // A Talent pool role's own first job also stays when another first task ended onboarding.
   return new Set([...onboardingIdsOf(view)].filter(id=>!completed.has(id) && !customized.has(id) &&
     view.getPlaybook(id)?.provenance?.kind !== 'catalog'));

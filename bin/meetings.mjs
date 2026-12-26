@@ -1,5 +1,5 @@
 import { authorshipOf, stampRecord, stampChangedRecords } from './record-metadata.mjs';
-import { digest, id, json, key, text, requireThat } from './store.mjs';
+import { digest, id, json, key, parseRecord, text, requireThat } from './store.mjs';
 import { isDeepStrictEqual } from 'node:util';
 
 const file = ['meetings', 'records.json'];
@@ -45,7 +45,7 @@ export function meetingMetadata(value) {
 export function readMeetings(data) {
   const source = data.read(file, true);
   if (!source) return [];
-  const saved = JSON.parse(source);
+  const saved = parseRecord(source, file);
   requireThat(saved.schemaVersion === 1 && Array.isArray(saved.meetings), 'Unsupported meeting collection');
   return saved.meetings;
 }

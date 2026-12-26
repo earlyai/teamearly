@@ -32,8 +32,8 @@ export function outcomeStorageSettings(data,fn) {
  * workspace saves new outputs is `defaultStorageId`, which recording Early's list never changes.
  * Never a folder: roots live only in the user's own config.
  */
-export function outcomeStorageLocations(data,fn) {
-  const settings=outcomeStorageSettings(data,fn);
+export const outcomeStorageLocations=(data,fn)=>locationsOf(outcomeStorageSettings(data,fn));
+function locationsOf(settings) {
   const shared=sharedDefault(settings);
   return settings.locations.map(v=>({id:v.id,label:normalizedName(v.label),default:v.id===shared}));
 }
@@ -153,13 +153,14 @@ export function outcomeStorageDisplayRoot(companyId,storageId) {
     return typeof root==='string' && root.trim() ? root : null;
   } catch {return null;} // A display failure must not block metadata-only dashboards.
 }
-export function configureOutcomeStorage(data,company,org,args,locked=false) {
+/** `inEarly` is Early's list for a company kept there: a teammate's locations are shown, reviewed and sent on, never dropped. */
+export function configureOutcomeStorage(data,company,org,args,inEarly,locked=false) {
   requireThat(Object.keys(args).every(k=>['functionKey','root','label','storageId','actorId','reviewToken'].includes(k)), 'Unknown outcome storage field');
   const fn=key(args.functionKey);
   requireThat(org.teams.some(t=>t.functionKey===fn),'Department does not exist');
-  const before=outcomeStorageSettings(data,fn);
+  const saved=outcomeStorageSettings(data,fn),binding=args.storageId!==undefined;
+  const before=inEarly===undefined || binding ? saved : {...agreedSettings(saved,inEarly),...(saved.recordMetadata?{recordMetadata:saved.recordMetadata}:{})};
   if(args.root===undefined) return before;
-  const binding=args.storageId!==undefined;
   if(!binding) requireDepartmentHead(org,fn,args.actorId);
   const local=readConfig(configFile()), companyBindings=local.outcomeStorage?.[company.id] ?? {};
   let root=null;
@@ -179,7 +180,7 @@ export function configureOutcomeStorage(data,company,org,args,locked=false) {
     requireThat(json(marker)===json(identity(company.id,fn,selected.id)),'Folder does not match this outcome storage');
   }
   if(args.reviewToken!==undefined && !locked) {
-    return withCompanyConfigLock(configFile(),()=>configureOutcomeStorage(data,company,org,args,true));
+    return withCompanyConfigLock(configFile(),()=>configureOutcomeStorage(data,company,org,args,inEarly,true));
   }
   const reviewToken=digest(json([company.id,fn,before,args.actorId??null,args.storageId??null,root,label,companyBindings]));
   if(args.reviewToken===undefined) return {status:'preview',before,after:{scope:binding?'local binding':'new outcomes',root,label},reviewToken};
@@ -191,24 +192,64 @@ export function configureOutcomeStorage(data,company,org,args,locked=false) {
   }
   if(binding) return {status:'saved',storageId,scope:'local binding'};
   // The head chose this default here: it goes to Early at the next sign-in, until Early has it.
-  const after={format:'early-teams-outcome-storage',defaultStorageId:storageId,
+  const chosen={format:'early-teams-outcome-storage',defaultStorageId:storageId,
     locations:[...before.locations,...(root?[{id:storageId,label}]:[])],defaultPending:true,
     ...(before.earlyDefaultStorageId!==undefined?{earlyDefaultStorageId:before.earlyDefaultStorageId}:{}),recordMetadata:nextRecordMetadata(before.recordMetadata?before:undefined)};
+  // In a company kept in Early this is written only once Early has it, so nothing waits to be sent.
+  const after=inEarly===undefined ? chosen : {...agreedSettings(chosen,locationsOf(chosen)),recordMetadata:chosen.recordMetadata};
   data.write(settingsPath(fn),json(after));
   return {status:'saved',...after};
 }
+/** The folder this company was in before it moved to Early, when this computer has it; files that are not in Early stay there. */
+export function previousWorkspaceOf(root,companyId) {
+  try {
+    const entry=(readConfig(configFile()).companies??[]).find(item=>item?.id===companyId && typeof item.previousWorkspace==='string');
+    return entry && fs.realpathSync(entry.workspace)===fs.realpathSync(root) && fs.statSync(entry.previousWorkspace).isDirectory() ? entry.previousWorkspace : undefined;
+  } catch {return undefined;}
+}
+/** An outcome's files here, and for a moved company also those that stayed in its older folder, which is only read. */
+function withPreviousFiles(data,entry) {
+  const previous=previousWorkspaceOf(data.root,data.load(['company.json']).id);
+  if(!previous) return data;
+  const older=store(previous);
+  const olderHas=parts=>{
+    if(!entry.dir.every((part,index)=>parts[index]===part) || data.isFile(parts)) return false;
+    try {return older.isFile(parts);} catch {return false;}
+  };
+  return {...data,read:(parts,...rest)=>(olderHas(parts)?older:data).read(parts,...rest),isFile:parts=>data.isFile(parts) || olderHas(parts),
+    location:parts=>pathToFileURL(path.join(olderHas(parts)?previous:data.root,...parts)).href};
+}
+/**
+ * An outcome in a department's own storage, for a company that moved to Early as a new one: the storage is still
+ * the older company's, so it is read through the older folder. Nothing is ever written there.
+ */
+function storedForPrevious(data,entry) {
+  const previous=previousWorkspaceOf(data.root,data.load(['company.json']).id);
+  if(!previous) return undefined;
+  const refuse=()=>{ throw Object.assign(new Error('Department outcome storage unavailable: this output is kept in the storage of the older folder, which is only for reading. Set up storage for the department first.'),{code:'OUTCOME_STORAGE_UNAVAILABLE'}); };
+  try {return {...outputContentStore(store(previous),entry),create:refuse,write:refuse,remove:refuse};} catch {return undefined;}
+}
 export function outputContentStore(data,entry) {
   const storageId=entry.record.storageId;
-  if(!storageId) return data;
+  if(!storageId) return withPreviousFiles(data,entry);
   const companyId=data.load(['company.json']).id,fn=entry.dir[1];
   const settings=outcomeStorageSettings(data,fn);
   const location=settings.locations.find(v=>v.id===storageId);
+  const older=()=>storedForPrevious(data,entry);
   // Brought in from Early without its location (an older Early, or one that does not list it): the
   // output is still here as metadata, and its text is somewhere this workspace does not know.
-  if(!location) throw Object.assign(new Error('Department outcome storage unavailable: this output is stored elsewhere, in a place this workspace does not know yet.'),{code:'OUTCOME_STORAGE_UNAVAILABLE'});
+  if(!location) {
+    const stored=older();
+    if(stored) return stored;
+    throw Object.assign(new Error('Department outcome storage unavailable: this output is stored elsewhere, in a place this workspace does not know yet.'),{code:'OUTCOME_STORAGE_UNAVAILABLE'});
+  }
   const root=readConfig(configFile()).outcomeStorage?.[companyId]?.[storageId];
   const unavailable=()=>Object.assign(new Error('Department outcome storage unavailable: this output is stored externally at "'+location.label+'". Bind '+fn+' storage '+storageId+' to your local folder.'),{code:'OUTCOME_STORAGE_UNAVAILABLE'});
-  if(!root) throw unavailable();
+  if(!root) {
+    const stored=older();
+    if(stored) return stored;
+    throw unavailable();
+  }
   let target;
   const base=prefix(companyId,fn,storageId);
   try {

@@ -1,0 +1,7 @@
+interface:
+  display_name: "Move Company to Early"
+  short_description: "Move a company from this computer to Early"
+  default_prompt: "Move my TeamEarly company to Early."
+
+policy:
+  allow_implicit_invocation: false

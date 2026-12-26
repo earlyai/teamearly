@@ -2,7 +2,7 @@
 
 Steps 8–15 of [Company in Early](early-company.md), read right after that kind of save. Step 4 is in [Bring the company in step](early-company-sync.md); steps 1–3 and 5–7 are in [Company in Early](early-company.md).
 
-Pass `expectedCompanyId` in every save and `begin_*` call here, as **Name the company in every save** in [Company in Early](early-company.md) says.
+Pass `expectedCompanyId` in every read, save and `begin_*` call here, as **Name the company in every call** in [Company in Early](early-company.md) says.
 
 After `start-team`, do step 9 (and 10) for each department it created and steps 11 and 13 for each hire.
 
@@ -55,10 +55,17 @@ After `start-team`, do step 9 (and 10) for each department it created and steps 
    a person or AI employee saves, if the workspace is linked to this Early company: read it with
    people-sync-state or employee-sync-state and Early's with `list_people` or `list_employees`
    (pass employee-sync-state `employees` set to that result, as at sign-in).
-   When the local `sha256` differs from `early.sha256` (or there is no `early`) and Early's
+   **Held back.** When employee-sync-state lists the AI employee in `heldBack`, the change is saved on
+   this computer only: send nothing of its record. Never say that a teammate changed it too, or that
+   the next sign-in will send it. Say once why: for `waitsFor: "task"`, "This stays on this computer for
+   now, because a task a/<name> completed isn't here yet."; for `"documents"`, "This stays on this
+   computer for now, because a/<name> hasn't fully come in from Early yet. Signing in finishes that."
+   Otherwise, when the local `sha256` differs from `early.sha256` (or there is no `early`) and Early's
    `revision` equals `early.revision` (0 when it has none), save it with `save_person` or
-   `save_employee` (with `newHire` and `workflowCount` only when employee-sync-state lists them) and mark it synced as in step 4
-   (for an AI employee with `statusField`: true when the save result has a `newHire` field, else false). If Early's changed meanwhile, leave it for the
+   `save_employee` (with `newHire` and `workflowCount` only when employee-sync-state lists them) and mark it synced: a person
+   as in step 4, one AI employee with mark-employee-synced (the save result's `revision` as `earlyRevision` and `sha256` as
+   `earlySha256`, the local `sha256`, and `statusField` true when the result has a `newHire` field, else false), several with
+   **Mark the team synced** in step 4. If Early's changed meanwhile, leave it for the
    next sign-in. If Early refuses it (such as a name another active AI employee in Early already
    has), keep the change here and show Early's message once. The approval of the change covers this save; do not ask again and say nothing about
    where it is kept.

@@ -17,7 +17,7 @@ export function withCompanyConfigLock(config, callback) {
   return withRecoverableLock(path.join(fs.realpathSync(directory), 'companies.lock'), callback, LEGACY_LOCK_GRACE_MS);
 }
 
-function onboardingHandoff(companyId, route, nextStep) {
+export function onboardingHandoff(companyId, route, nextStep) {
   return {
     onboarding: { route, nextStep },
     freshSessionPrompt: `Use TeamEarly to open company ${companyId} from my registered companies. ` +
@@ -30,7 +30,7 @@ function onboardingHandoff(companyId, route, nextStep) {
  * never shown, or `again` (creating another company) and it was not shown in the last hour, so one
  * creation's previews show it once. Returning it records it as shown. */
 const welcomeAgainAfterMs=60*60*1000;
-function eligibleWelcome(include, language, again=false) {
+export function eligibleWelcome(include, language, again=false) {
   if (!include) return {};
   try {
     const preferences=coach({action:'preferences'});
@@ -59,7 +59,7 @@ export function requireReviewedCompany(args,reviewToken) {
     :'The setup changed since the preview, so nothing was created. Preview it and get approval again');
 }
 
-export function companyOperation(args,{config,confirmed,openWorkspace,createCompany,personNamed,personWithId}) {
+export function companyOperation(args,{config,confirmed,openWorkspace,createCompany,personNamed,personWithId,continuesIn=()=>undefined}) {
   const action=args.action??'list';
   requireThat(['list','add','join','use','open'].includes(action),'Use company list, add, join, use or open');
   for(const field of ['makeDefault','replacePath']) requireThat(args[field]===undefined || typeof args[field]==='boolean',field+' must be boolean');
@@ -157,6 +157,8 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
       return {...created,status:'saved',savedDefault:makeDefault,...onboardingHandoff(entry.id,'new-company','company-context')};
     }
     const {company,data}=openWorkspace(requested);
+    const moved=continuesIn(data.root,company.id);
+    requireThat(!moved,company.name+' has moved to Early and continues in '+moved);
     const entry={id:company.id,name:company.name,workspace:data.root};
     const previous=companies.find(c=>c.id===entry.id);
     if(previous && !samePath(previous.workspace,entry.workspace)) {

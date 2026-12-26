@@ -64,7 +64,7 @@ export function earlyMetadata(item, prior) {
 export function broughtInRevision(hireId, target, before, after, item, priorMetadata) {
   const savedAt = isoTime(item?.changedAt) ?? isoTime(item?.savedAt) ?? new Date().toISOString();
   const action = target.kind === 'schedule' ? (after === null ? 'clear' : 'set')
-    : target.kind === 'profile' ? 'edit' : before == null ? 'add' : 'edit';
+    : target.kind === 'profile' ? 'edit' : before == null ? 'add' : after === null ? 'remove' : 'edit';
   return { id:digest(json(['early-teams-brought-in', hireId, target, item?.revision ?? null, item?.sha256 ?? null, after])),
     target, action, previousRevision:null, before:before ?? null, after,
     approverId:earlyId(item?.approvedBy) ?? earlyId(item?.updatedBy) ?? null, reason:BROUGHT_IN, savedAt,

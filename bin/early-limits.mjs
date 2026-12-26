@@ -227,6 +227,17 @@ export const documentEventProblem = ({ event, employee, key, approvedBy, created
     ? null : 'its action is not one Early keeps',
   textProblem(reason ?? '', 'its reason', DOCUMENT_EVENT_REASON_MAX_LENGTH));
 
+/** The longest JSON text one change of an AI employee's history may leave, in UTF-8 bytes. */
+const CHANGE_TEXT_MAX_BYTES = 1024 * 1024;
+
+/** Why Early would refuse this change of an AI employee's history, or null. */
+export const employeeChangeProblem = ({ change, kind, key, action, approvedBy, createdBy, reason, after }) => first(
+  keyProblem(change, 'its key'), kind === 'profile' ? null : keyProblem(key, 'its workflow'),
+  keyProblem(approvedBy, 'its approver', true), keyProblem(createdBy, 'its author', true),
+  typeof action === 'string' && /^[a-z][a-z-]{0,39}$/.test(action) ? null : 'its action is not one Early keeps',
+  textProblem(reason ?? '', 'its reason', DOCUMENT_EVENT_REASON_MAX_LENGTH),
+  Buffer.byteLength(after ?? '', 'utf8') > CHANGE_TEXT_MAX_BYTES ? 'its text is longer than ' + CHANGE_TEXT_MAX_BYTES.toLocaleString('en-US') + ' bytes' : null);
+
 /**
  * Throws when there is a problem, for a change being saved here. Name the value as the subject
  * ("The department name") when calling lineProblem or textProblem for it.

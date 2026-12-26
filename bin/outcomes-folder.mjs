@@ -5,7 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {digest,json,key,requireThat,store} from './store.mjs';
+import {keptInEarly} from './backend.mjs';
+import {digest,json,key,requireThat,staging,store} from './store.mjs';
 import {outcomeStorageSettings,outputContentStore} from './outcome-storage.mjs';
 import {isWorkingOutput} from './output-kind.mjs';
 
@@ -131,7 +132,7 @@ export function rewriteLinks(text,renames) {
 // Overwrites an existing file in place, so OneDrive and SharePoint keep the item and its shared link.
 // outcome.json is never written this way: it is replaced in one step, so a crash cannot corrupt it.
 function writeFile(target,parts,bytes) {
-  if(target.isFile(parts)) fs.writeFileSync(path.join(target.root,...parts),bytes);
+  if(target.isFile(parts) && !staging()) fs.writeFileSync(path.join(target.root,...parts),bytes);
   else target.write(parts,bytes);
 }
 
@@ -277,8 +278,11 @@ function resolveLocation(data,company,entry,where,assigned) {
   const group=validLocation({group:record.location?.group}) ? record.location.group : entry.dir[2];
   groupSegments(group);
   const parent=[...where.base,...groupSegments(group)];
+  // Early holds the record of a company kept there, so a location chosen here is found again by its folder.
+  const save=location=>keptInEarly(company) ? location : saveLocation(data,entry,location);
   // Reuse a folder this outcome already has.
-  for(const dir of where.target.dirs(parent)) if(owns(readManifest(where.target,[...parent,dir]),company.id,record.id)) return saveLocation(data,entry,{group,name:dir});
+  const own=ownFolder(where,parent,company.id,record.id);
+  if(own) return save({group,name:own});
   const key=parent.join('/').toLowerCase();
   const used=assigned.get(key) ?? new Set();
   assigned.set(key,used);
@@ -286,8 +290,10 @@ function resolveLocation(data,company,entry,where,assigned) {
   let name=base;
   for(let n=2;used.has(name.toLowerCase()) || nameTaken(where.target,parent,name,company.id,record.id);n++) name=base+'-'+n;
   used.add(name.toLowerCase());
-  return saveLocation(data,entry,{group,name});
+  return save({group,name});
 }
+
+const ownFolder=(where,parent,companyId,outputId)=>where.target.dirs(parent).find(dir=>owns(readManifest(where.target,[...parent,dir]),companyId,outputId));
 
 function saveLocation(data,entry,location) {
   const latest=data.load([...entry.dir,'output.json']);
@@ -313,8 +319,14 @@ export function outcomePlacement(data,entry,companyId,revision) {
       ['Outcomes',entry.dir[1],...groupSegments(location.group),location.name].join('/') : undefined;
     return {state:'not-connected',label,path,reason:'This outcome is in '+label+', which is not connected on this computer.'};
   }
-  const location=entry.record.location;
-  if(!validLocation(location) || !location.name) return {state:'pending',reason:'Not placed in Outcomes yet.'};
+  let {location}=entry.record;
+  if(!validLocation(location) || !location.name) {
+    const group=validLocation({group:location?.group}) ? location.group : entry.dir[2];
+    let name;
+    try {name=ownFolder(where,[...where.base,...groupSegments(group)],companyId,entry.record.id);} catch {}
+    location={group,name};
+  }
+  if(!location.name) return {state:'pending',reason:'Not placed in Outcomes yet.'};
   const groupParts=groupSegments(location.group);
   const folder=[...where.base,...groupParts,location.name];
   const relative=[...where.relative,...groupParts,location.name];

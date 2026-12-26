@@ -104,11 +104,11 @@ const jsonBytes = value => Buffer.byteLength(JSON.stringify(value), 'utf8');
 export const overUploadLimit = record => jsonBytes([record]) > TASK_BATCH_MAX_BYTES;
 
 /**
- * Splits upload records, in order, into what fits in one upload (at most TASK_BATCH_MAX and
+ * Splits upload records, in order, into what fits in one upload (at most `max` and
  * TASK_BATCH_MAX_BYTES of JSON), what must wait for another token, and `tooBig`: a record no
  * upload could take, which is never returned as remaining (it would be asked for forever).
  */
-export function packTaskBatch(records) {
+export function packTaskBatch(records, max = TASK_BATCH_MAX) {
   const batch = [];
   const remaining = [];
   const tooBig = [];
@@ -116,7 +116,7 @@ export function packTaskBatch(records) {
   for (const record of records) {
     if (overUploadLimit(record)) { tooBig.push(record); continue; }
     const size = jsonBytes(record) + (batch.length ? 1 : 0);
-    if (remaining.length || batch.length >= TASK_BATCH_MAX || bytes + size > TASK_BATCH_MAX_BYTES) {
+    if (remaining.length || batch.length >= max || bytes + size > TASK_BATCH_MAX_BYTES) {
       remaining.push(record);
       continue;
     }
@@ -239,17 +239,18 @@ export function tasksUploadUrl(mcpUrl) {
  * POSTs `body` to `url` with a single-use token and returns Early's parsed reply. `what` names the
  * action in errors ("save the tasks"); the token is never part of an error.
  */
-export async function postWithToken(url, token, body, what, fetchImpl = globalThis.fetch) {
+export async function postWithToken(url, token, body, what, fetchImpl = globalThis.fetch, headers = {}) {
   let response;
   try {
     response = await fetchImpl(url, {
       method: 'POST',
-      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS)
     });
   } catch (error) {
-    throw new Error('Early could not be reached to ' + what + ' (' + (error.name === 'TimeoutError' ? 'timed out' : error.message) + ')');
+    const timedOut = error.name === 'TimeoutError';
+    throw Object.assign(new Error('Early could not be reached to ' + what + ' (' + (timedOut ? 'timed out' : error.message) + ')'), timedOut ? { timedOut } : {});
   }
   let reply;
   try { reply = await response.json(); } catch { reply = null; }

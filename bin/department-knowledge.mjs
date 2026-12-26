@@ -43,12 +43,20 @@ export function departmentStorage(data, companyId, functionKey) {
     url:base ? pathToFileURL(path.join(base, ...parts)).href : undefined };
 }
 
-export function configureDepartmentStorage(data, company, org, args) {
+/** Where a department keeps its knowledge, as Early names it: null for the company itself. */
+export const knowledgePlace = storage => storage ? storage.label : null;
+
+/** `inEarly` is what Early has for a company kept there ({label, categories} or null), so a teammate's choice is seen and reviewed. */
+export function configureDepartmentStorage(data, company, org, args, inEarly) {
   requireThat(Object.keys(args).every(field => ['functionKey','root','label','actorId','reviewToken'].includes(field)), 'Unknown department storage field');
   const functionKey = key(args.functionKey, 'department key');
   requireThat(org.teams.some(team => team.functionKey === functionKey), 'Department does not exist');
   const current = departmentStorage(data, company.id, functionKey);
-  if (args.root === undefined && args.label === undefined) return current;
+  const early = inEarly === undefined ? {} : {inEarly:inEarly && {label:inEarly.label}};
+  if (args.root === undefined && args.label === undefined) return {...current,...early};
+  // A teammate's newer topic statuses for the same place are not replaced by the ones last seen here.
+  const samePlace = inEarly?.categories && current.config?.catalog && knowledgePlace(departmentKnowledgeStorage(data, company.id, functionKey)) === inEarly.label;
+  if (samePlace) current.config = {...current.config,catalog:inEarly.categories.map(({title,status})=>({title,status}))};
   requireDepartmentHead(org, functionKey, args.actorId);
   // The location's name is what Early shows for it, so it is a name the user gave, never a path or
   // link. null removes it, so Early shows "Separate storage" again.
@@ -64,7 +72,7 @@ export function configureDepartmentStorage(data, company, org, args) {
       'This department\'s knowledge is kept in the company folder, so there is no separate storage to name; choose its folder with root first');
     const after = {...withoutLabel(current.config), ...(label !== undefined ? {label} : {})};
     delete after.recordMetadata;
-    return saveStorage(data, company, functionKey, current, after, args);
+    return saveStorage(data, company, functionKey, current, after, args, early);
   }
   let root = null;
   if (args.root !== null) {
@@ -86,16 +94,27 @@ export function configureDepartmentStorage(data, company, org, args) {
     }
     catch { briefExists = true; }
   }
+  // In a company kept in Early this names the place for the whole team, so it can't name one where the brief is not.
+  const stays = briefExists && current.root !== root;
+  // Its name is the one of the folder chosen last, which an older version let differ from where the knowledge is.
+  const place = current.root === null ? 'the company' : current.config.root === current.root ? '"' + (current.config.label ?? DEFAULT_KNOWLEDGE_STORAGE_LABEL) + '"' : 'the folder ' + current.root;
+  const other = inEarly !== undefined && (current.root === null ? inEarly : knowledgePlace(inEarly) !== (current.config.label ?? DEFAULT_KNOWLEDGE_STORAGE_LABEL));
+  requireThat(inEarly === undefined || !stays, 'This department already has knowledge, and it stays in ' + place + ': choosing another place never moves it. Nothing was changed' +
+    (other ? '. In Early the place is ' + (inEarly ? '"' + inEarly.label + '"' : 'the company') + '; choose ' + (current.root === null ? 'the company (root: null)' : place + ' again (root: ' + current.root + ')') + ' to go on with the knowledge that is here' : ''));
+  // The place Early names has knowledge this computer doesn't have, so the user hears what this leaves behind before saying yes.
+  if (!briefExists && inEarly?.categories?.some(topic=>topic.status !== 'Empty') && knowledgePlace(inEarly) !== (root === null ? null : label ?? DEFAULT_KNOWLEDGE_STORAGE_LABEL)) {
+    early.leaves = 'The knowledge this department has in "' + inEarly.label + '" stays there: it is not on this computer, and choosing another place never moves it';
+  }
   const after = {format:'early-teams-department-storage', companyId:company.id, functionKey,
     root, briefRoot:briefExists ? current.root : root, ...(label !== undefined ? {label} : {}),
     ...(current.config?.catalog ? {catalog:current.config.catalog} : {})};
-  return saveStorage(data, company, functionKey, current, after, args);
+  return saveStorage(data, company, functionKey, current, after, args, early);
 }
 
 /** Previews `after`, or saves it with the preview's review token. */
-function saveStorage(data, company, functionKey, current, after, args) {
-  const reviewToken = digest(json([company.id, current.config ?? null, after, args.actorId]));
-  if (args.reviewToken === undefined) return {status:'preview',before:current.config ?? null,after,reviewToken};
+function saveStorage(data, company, functionKey, current, after, args, early) {
+  const reviewToken = digest(json([company.id, current.config ?? null, after, args.actorId, ...(Object.hasOwn(early,'inEarly') ? [early.inEarly] : [])]));
+  if (args.reviewToken === undefined) return {status:'preview',before:current.config ?? null,...early,after,reviewToken};
   requireThat(args.reviewToken === reviewToken, 'Storage changed; preview and approve again');
   const saved = {...after,recordMetadata:nextRecordMetadata(current.config)};
   data.write(storagePath(functionKey), json(saved));

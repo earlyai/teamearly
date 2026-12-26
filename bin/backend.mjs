@@ -20,6 +20,15 @@ export function storageFor(env = process.env) {
   return value;
 }
 
+/**
+ * Whether a company that was moved to Early works directly with it: refreshed from Early, never synced. Off
+ * until saving directly is ready too; EARLY_TEAMS_DIRECT=1 turns it on for tests only.
+ */
+export const worksDirectly = (env = process.env) => env.EARLY_TEAMS_DIRECT === '1';
+
+/** Whether Early holds the records of this company, and the folder is only this computer's copy of them. */
+export const keptInEarly = company => worksDirectly() && company.openedFromEarly === true && Boolean(company.earlyCompanyId);
+
 /** Reads and validates backend.json next to the plugin's bin folder. */
 export function readBackendSettings(pluginRoot) {
   const settings = JSON.parse(fs.readFileSync(new URL('backend.json', pluginRoot), 'utf8'));

@@ -34,6 +34,59 @@ function workspaceLocked(message = 'Workspace record is being written; retry aft
 let saves = 0;
 export const saveCount = () => saves;
 
+// Changes held in memory instead of written: path -> its new content, or null when removed. Only while stage() runs.
+let staged;
+
+/**
+ * Runs `callback` with every change to a workspace, or to this computer's settings, held in memory: reads see the
+ * changes, the disk does not. Returns {result, writes}; writeStaged puts them on disk.
+ */
+export function stage(callback) {
+  requireThat(!staged, 'Changes are already being prepared');
+  staged = new Map();
+  try {
+    const result = callback();
+    requireThat(typeof result?.then !== 'function', 'Only an operation that finishes at once can be prepared');
+    const writes = [...staged].map(([file, content]) => ({ file, content, before: onDisk(file) }));
+    return { result, writes };
+  } finally { staged = undefined; }
+}
+
+/** Whether changes are being held in memory right now. */
+export const staging = () => staged !== undefined;
+
+/** What the changes held in memory add to a folder or remove from it: [[name, 'file' | 'folder' | null when removed]]. */
+export function heldIn(dir) {
+  const found = new Map();
+  for (const [file, content] of staged ?? []) {
+    if (!file.startsWith(dir + path.sep)) continue;
+    const [name, ...deeper] = file.slice(dir.length + 1).split(path.sep);
+    if (!deeper.length) found.set(name, content === null ? null : 'file');
+    else if (content !== null) found.set(name, 'folder');
+  }
+  return [...found];
+}
+
+const onDisk = file => stat(file)?.isFile() ? digest(fs.readFileSync(file)) : null;
+
+/** Writes what stage() held back. Returns false, with nothing written, when one of the files changed since. */
+export function writeStaged(writes) {
+  if (writes.some(({ file, before }) => onDisk(file) !== before)) return false;
+  writes.forEach(put);
+  return true;
+}
+
+/** Writes only those whose file is still as it was: after a refresh, what Early does not keep, such as an outcome's files. */
+export function writeUntouched(writes) {
+  for (const write of writes) if (onDisk(write.file) === write.before) put(write);
+}
+
+function put({ file, content }) {
+  if (content === null) { ignoreFsErrors(() => fs.unlinkSync(file), ['ENOENT']); return; }
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  replaceFile(file, content);
+}
+
 const BLOCKED = new Set(['EACCES', 'EPERM', 'EROFS', 'EBUSY']);
 /** The folder a blocked file-system write was refused in, or undefined for any other error. */
 export function blockedFolder(error) {
@@ -191,9 +244,9 @@ export function absolute(value) {
 
 export function readConfig(file) {
   const info = stat(file);
-  if (!info) return {};
-  requireThat(info.isFile(), 'Config must be a regular file');
-  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!info && !staged?.get(file)) return {};
+  requireThat(staged?.get(file) || info.isFile(), 'Config must be a regular file');
+  const config = JSON.parse(staged?.get(file) ?? fs.readFileSync(file, 'utf8'));
   requireThat(config && typeof config === 'object' && !Array.isArray(config), 'Invalid config');
   return config;
 }
@@ -201,6 +254,7 @@ export function readConfig(file) {
 export function replaceFile(file, value) {
   const info = stat(file);
   requireThat(!info || info.isFile(), 'Expected a regular file: ' + file);
+  if (staged) { staged.set(file, value); return; }
   const staging = path.join(path.dirname(file), '.newco-' + randomUUID());
   try {
     fs.writeFileSync(staging, value, { flag: 'wx', mode: 0o600 });
@@ -251,6 +305,12 @@ export function newFolder(value) {
   return resolved;
 }
 
+/** A saved record from its text; one that is damaged says which file it is. */
+export function parseRecord(source, parts) {
+  try { return JSON.parse(source); }
+  catch (error) { throw new SyntaxError(parts.join('/') + ' could not be read: ' + error.message); }
+}
+
 export function store(root) {
   root = fs.realpathSync(absolute(root));
   checkNotProduct(root);
@@ -261,7 +321,7 @@ export function store(root) {
     for (const part of parts.slice(0, -1)) {
       dir = path.join(dir, key(part));
       let info = stat(dir);
-      if (!info && makeParents) {
+      if (!info && makeParents && !staged) {
         fs.mkdirSync(dir, { mode: 0o700 });
         info = stat(dir);
       }
@@ -274,33 +334,70 @@ export function store(root) {
 
   function read(parts, optional = false, encoding = 'utf8') {
     const file = at(parts);
-    const info = stat(file);
+    const held = staged?.get(file);
+    if (typeof held === 'string' || Buffer.isBuffer(held)) {
+      const bytes = Buffer.from(held);
+      return encoding ? bytes.toString(encoding) : bytes;
+    }
+    const info = held === null ? undefined : stat(file);
     if (!info && optional) return undefined;
     requireThat(info?.isFile(), 'Missing or unsafe workspace file: ' + parts.join('/'));
     return fs.readFileSync(file, encoding);
   }
 
-  function fileIds(parts,extension) {
+  /** The names of the files, or of the folders, directly in this folder, with the changes held in memory. */
+  function names(parts, folders) {
     const dir = path.dirname(at([...parts, 'placeholder']));
-    if (!stat(dir)) return [];
-    return fs.readdirSync(dir, { withFileTypes: true })
-      .filter(entry => entry.isFile() && entry.name.endsWith(extension))
-      .map(entry => entry.name.slice(0, -extension.length))
+    const found = new Set(!stat(dir) ? [] : fs.readdirSync(dir, { withFileTypes: true })
+      .filter(entry => folders ? entry.isDirectory() : entry.isFile()).map(entry => entry.name));
+    for (const [name, kind] of heldIn(dir)) {
+      if (kind === (folders ? 'folder' : 'file')) found.add(name); else if (kind === null && !folders) found.delete(name);
+    }
+    return [...found];
+  }
+
+  function fileIds(parts,extension) {
+    return names(parts, false).filter(name => name.endsWith(extension))
+      .map(name => name.slice(0, -extension.length))
       .filter(name => /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(name)).sort();
+  }
+
+  /** Locks are real also while changes are held in memory. */
+  function lockAt(parts) {
+    const file = at(parts, true);
+    if (staged) fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    return file;
   }
 
   return {
     root, read,
     // Dashboard and meeting locks were bare folders in older builds; see LEGACY_LOCK_GRACE_MS.
-    withLock: (parts, callback) => withWorkspaceLock(at(parts, true), callback, LEGACY_LOCK_GRACE_MS),
-    withRecoverableLock: (parts, callback) => withWorkspaceLock(at(parts, true), callback),
-    isFile: parts => stat(at(parts))?.isFile() === true,
-    load: (parts) => JSON.parse(read(parts)),
+    withLock: (parts, callback) => withWorkspaceLock(lockAt(parts), callback, LEGACY_LOCK_GRACE_MS),
+    withRecoverableLock: (parts, callback) => withWorkspaceLock(lockAt(parts), callback),
+    isFile: parts => staged?.has(at(parts)) ? staged.get(at(parts)) !== null : stat(at(parts))?.isFile() === true,
+    load: (parts) => parseRecord(read(parts), parts),
     write: (parts, value) => replaceFile(at(parts, true), value),
-    create: (parts, value) => { fs.writeFileSync(at(parts, true), value, { flag: 'wx', mode: 0o600 }); saves++; },
+    create: (parts, value) => {
+      if (staged) {
+        const file = at(parts);
+        requireThat(staged.has(file) ? staged.get(file) === null : !stat(file), 'Workspace file already exists: ' + parts.join('/'));
+        staged.set(file, value);
+        return;
+      }
+      fs.writeFileSync(at(parts, true), value, { flag: 'wx', mode: 0o600 });
+      saves++;
+    },
     createTree(parts, files, publish) {
       const destination = at(parts, true);
-      requireThat(!stat(destination), 'Workspace folder already exists: ' + parts.join('/'));
+      requireThat(!stat(destination) && !names(parts.slice(0, -1), true).includes(parts.at(-1)), 'Workspace folder already exists: ' + parts.join('/'));
+      if (staged) {
+        const held = new Map(staged);
+        try {
+          for (const [relative, value] of files) staged.set(at([...parts, ...relative]), value);
+          publish();
+        } catch (error) { staged = held; throw error; }
+        return;
+      }
       const staging = fs.mkdtempSync(path.join(path.dirname(destination), '.newco-staffing-'));
       let installed = false;
       try {
@@ -324,20 +421,15 @@ export function store(root) {
     },
     remove(parts) {
       const file = at(parts);
+      if (staged?.has(file)) { staged.set(file, null); return; }
       const info = stat(file);
       if (!info) return;
       requireThat(info.isFile(), 'Expected a workspace file: ' + parts.join('/'));
+      if (staged) { staged.set(file, null); return; }
       fs.unlinkSync(file);
     },
     markdownIds: parts => fileIds(parts,'.md'),
     jsonIds: parts => fileIds(parts,'.json'),
-    dirs(parts) {
-      const directory = at([...parts, 'placeholder']);
-      const dir = path.dirname(directory);
-      if (!stat(dir)) return [];
-      return fs.readdirSync(dir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory() && /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(entry.name))
-        .map((entry) => entry.name).sort();
-    }
+    dirs: parts => names(parts, true).filter(name => /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(name)).sort()
   };
 }

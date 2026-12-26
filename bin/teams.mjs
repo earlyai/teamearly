@@ -2,11 +2,11 @@ import { outcomeGroup, outcomeGroups } from './outcome-groups.mjs';
 import { taskSession, attachTaskSession } from './task-sessions.mjs';
 import {migrateWorkflowTypes, workflowContent} from './workflow-types.mjs';
 import { configureAssistant } from './assistant-setup.mjs';
-import {companyOperation, companyReviewToken, COMPANY_PREVIEW_NEXT, requireReviewedCompany, withCompanyConfigLock} from './company-registry.mjs';
-import {revisionFileAccess,configureOutcomeStorage,outcomeLocationsPlan,outcomeStorageLocations,outcomeStorageSettings,recordOutcomeLocations,outputContentStore,prepareOutputFiles,saveOutputBundle} from './outcome-storage.mjs';
+import {companyOperation, companyReviewToken, COMPANY_PREVIEW_NEXT, requireReviewedCompany, withCompanyConfigLock, eligibleWelcome, onboardingHandoff} from './company-registry.mjs';
+import {revisionFileAccess,configureOutcomeStorage,outcomeLocationsPlan,outcomeStorageLocations,outcomeStorageSettings,recordOutcomeLocations,outputContentStore,prepareOutputFiles,saveOutputBundle,previousWorkspaceOf} from './outcome-storage.mjs';
 import { authorshipOf, isoTime, stampChangedRecords, stampRecord, nextRecordMetadata } from './record-metadata.mjs';
-import { outcomeListing, recordVisible, updateTaskListings, VISIBILITY_FILE, visibilityFile, withCarriedVisibility, withListing } from './outcome-visibility.mjs';
-import { meetingOperation, meetingReporting, readMeetings, meetingSnapshot, repairMeeting } from './meetings.mjs';
+import { choiceTime, outcomeListing, recordVisible, updateTaskListings, VISIBILITY_FILE, visibilityFile, withCarriedVisibility, withListing } from './outcome-visibility.mjs';
+import { meetingOperation, meetingReporting, readMeetings, meetingSnapshot, repairMeeting, readMeetingWorkflow } from './meetings.mjs';
 import fs from 'node:fs';
 import { assistantProfile, assistantPlaybooks, unknownWorkflowMessage } from './personal-assistant.mjs';
 import { execFileSync } from 'node:child_process';
@@ -23,8 +23,8 @@ import { departmentTopicRequired } from './department-topics.mjs';
 import { configureDepartmentStorage, departmentKnowledgeStorage, departmentStorage, knowledgeBriefStatus, recordDepartmentCatalog, requireDepartmentHead } from './department-knowledge.mjs';
 import { departmentBriefPath, departments, leadershipSeat, withHierarchy, migrateOrganization, organizationPaths, refreshTeamReadmes } from './organization.mjs';
 import { absolute, blockedFolder, digest, id, json, key, newFolder, readConfig, replaceFile, requireThat, saveCount, store, text } from './store.mjs';
-import { aiNameClash, aiNameKey, configurePersona, currentPersona, companyWorkflows, dashboardWorkflowIds, leftoverOnboardingIds, pendingWorkflowRecords, PersonaConfigError, personaBaseline, personaRepository, personaView, showsNewHire, showsOnboard, leaderOpening, workflowIndex, workflowSummary } from './persona-config.mjs';
-import { backendConnection } from './backend.mjs';
+import { aiNameClash, aiNameKey, configurePersona, currentPersona, companyWorkflows, dashboardWorkflowIds, leftoverOnboardingIds, onboardingStarter, pendingWorkflowRecords, PersonaConfigError, personaBaseline, personaRepository, personaView, showsNewHire, showsOnboard, leaderOpening, workflowIndex, workflowSummary } from './persona-config.mjs';
+import { backendConnection, keptInEarly, worksDirectly } from './backend.mjs';
 import { NEW_ID, OLD_ID, pluginId } from './plugin-id.mjs';
 import { forgetSignIn, recordSignIn, requireSignIn } from './sign-in-gate.mjs';
 import { BRIEF_MAX_BYTES, briefCategoriesProblem, knowledgeCategoriesProblem, knowledgeStorageLabelProblem, normalizedName, outcomeStorageProblem, DEPARTMENT_NAME_MAX_LENGTH, DEPARTMENT_PURPOSE_MAX_LENGTH, EMPLOYEE_NAME_MAX_LENGTH, EMPLOYEE_RESPONSIBILITIES_MAX_LENGTH, EMPLOYEE_ROLE_MAX_LENGTH, HEAD_TITLE_MAX_LENGTH, PERSON_NAME_MAX_LENGTH, PERSON_TITLE_MAX_LENGTH, DOCUMENT_CONTENT_MAX_LENGTH as EARLY_DOCUMENT_MAX_LENGTH, DOCUMENT_EVENT_BATCH_MAX, WORKFLOW_SUMMARY_MAX_LENGTH, departmentProblem, documentEventProblem, documentProblem, employeeProblem, generatedHeadTitle, headProblem, lineProblem, personProblem, refuse, textProblem, topicLineProblem } from './early-limits.mjs';
@@ -33,7 +33,13 @@ import { earlyEventDigests, earlyEventKeys, eventBatches, eventKeysDigest, hireD
 import { normalizeWorkspaceTimeZone } from './dashboard-dates.mjs';
 import { downloadWithLists, LIST_INPUTS, wantsTeamLists, withTeamLists } from './team-lists.mjs';
 import { packTaskBatch, TOO_BIG, postTasks, postWithToken, taskSyncOperation, taskTitle, tasksUploadUrl } from './task-sync.mjs';
-import { attempt, checkedDownload, documentItemKey, DOWNLOAD_PATH, downloadRequest, earlyUrl, localOutput, outputEntries, outputLink, outputSyncOperation, outputTitle, OUTPUTS_UPLOAD_PATH, validLink } from './output-sync.mjs';
+import { attempt, checkedDownload, dashboardChoices, documentItemKey, DOWNLOAD_PATH, downloadRequest, earlyUrl, localOutput, outputEntries, outputLink, outputSyncOperation, outputTitle, OUTPUTS_UPLOAD_PATH, validLink } from './output-sync.mjs';
+import { lockedRecords, migratePreview, readCompany, withoutLocked } from './migrate.mjs';
+import { REMOVED_GUIDANCE_DIGEST, savedChanges } from './employee-history.mjs';
+import { alreadyOpen, movedTo, openCompany, openFromEarly } from './migrate-open.mjs';
+import { DIRECT_OPERATIONS, finishSaves, operationName, saveDirectly, unfinishedChoices } from './direct.mjs';
+import { copyFile, refreshAccess, refreshCompany, saveRefreshedTeam, sendUnsent } from './refresh.mjs';
+import { companyRecords, downloadLists, withoutCutText, KEY_HEADER, migrationFile, readMigration, RECORDS_PATH, saveMigration, startMigration, uploadCompany } from './migrate-upload.mjs';
 import { broughtInRevision, earlyChange, earlyDocumentFields, earlyDocumentForm, earlyId, earlyMetadata, earlyWorkflowVersion, managersAfterImport, savedInEarly } from './team-import.mjs';
 import { embedLegacyReportImages, legacyOutcomeFile } from './outcome-exports.mjs';
 import { isWorkingOutput } from './output-kind.mjs';
@@ -52,17 +58,24 @@ const operations = {
   'list-meeting-actions': '{categoryId} read grouped proposed needs and source references from the compact category index',
   'list-meetings': 'List saved meeting records',
   'show-meeting': '{meetingId} read a saved meeting and complete analysis',
-  workspace: 'Show the active workspace and saved default; active.createdAt is the company\'s creation time to send to Early (null when not recorded or only estimated)',
+  workspace: 'Show the active workspace and saved default; active.createdAt is the company\'s creation time to send to Early (null when not recorded or only estimated); active.savesInEarly (true) says that Early keeps this company and every change is saved there first',
   'workspace-use': 'Validate a workspace for use in this session (does not save a default)',
   'workspace-set-default': 'Save the workspace as the default for new sessions',
   'create-company': '{name, ownerName, timeZone?, makeDefault?, reviewToken?} with a new --workspace path. Preview it first; save the approved preview with its reviewToken and --confirm',
   'workspace-timezone': '{timeZone?, reviewToken?, timeZoneSetAt?} view or preview the company reporting time zone. Save the reviewed value with --confirm; it records when it was set (timeZoneSetAt copies a newer setting from Early)',
   'rename-company': '{name, renamedAt?, earlyCompanyId?} change the company name and record when; renamedAt (ISO 8601 UTC) copies a newer name from Early; earlyCompanyId links the workspace to its Early company once (null removes the link, after the user approves). Its ID and records stay the same',
+  'add-person': '{name, approverId? (the person who adds them; by default the one who uses this computer, and a newcomer adds themselves)} add a person who has no seat to the company, such as someone who just joined the team. Returns {status: saved or already-there, person: {id, name}}; already-there is the person who has that name',
   'link-owner': '{email} record the Early account (email) of the company owner; null removes it. The owner and every other record stay the same',
   'read-context': '{scope:company|department, functionKey?, full?, categories?} defaults to index only; full:true explicitly assembles all categories and lists the brief\'s createdAt, createdBy, updatedBy and changedAt (each null when not recorded; createdAt also when only estimated; not part of its sha256); categories:true (with full) also lists its category index as Early keeps it (null without one): [{key, title, summary, status, group, required, revision, bytes, sha256}], not part of its sha256',
+  'migrate-preview': 'What moving this company from its folder to Early would do; reads only, and sends nothing: {company: {id, name, connected (already linked to an Early company), alreadyInEarly? (true: it already opens from Early, so there is nothing to move)}, moves (how many of each kind Early would take), refused: [{kind, name, id, reason}] (records Early would refuse), partly: [{kind, name, without, reason}] (records that would move without one part), stays (what is kept only in the folder: outcome files, meetings, knowledge files, earlier brief topics, briefs in separate storage and otherFiles, which are not records of this company; meetings is null when their file could not be read)}. What belongs to a refused department or AI employee does not move and is not counted. Takes no fields',
+  'migrate-start': '{asNew? (true: move this folder as a company of its own, not as the one it is linked to or was copied from), separate? (true: one more company, for an Early admin), account? (the signed-in email from whoami; kept only as a digest), approved? (true: the user just said yes to the move)} prepares moving this company to Early, or continuing a move that stopped; changes only this computer\'s own settings, never the company folder. Returns {company: {id, name}, startedHere (this account already approved this move here, or this computer started it), confirmCompany (true: the folder is linked to an Early company this move has not used yet, so ask whether to add its records there before making the call), call: {tool, arguments} (the Early tool to call next, exactly as given)}',
+  'migrate-upload': '{token (from start_migration or begin_company_access; never shown; pass the data with --data -), companyId (the Early company it named), keep? ("early" or "folder": which version stays when a record changed both here and in Early, once the user chose)} sends every record Early lacks, with its ID, authors, dates and links, then checks each one against Early\'s own list. The folder is not changed. Safe to run again after an interruption: it sends only what is still missing. Returns {status, company, sent, alreadyInEarly, keptEarlys: [{kind, name, id}] (changed only in Early, which stays), refused: [{kind, name, id, reason}], partly and stays (as migrate-preview), missing: [{kind, name, id, reason}], call? (the Early tool to call next)}. status: choose (nothing was sent: differs lists what changed both here and in Early; ask which to keep, then run it with keep), incomplete (run it again), finished-except (everything but refused is in Early; show those and ask before making the call), finished (make the call)',
   'bookkeeping-gaps': '{token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads Early\'s department, head, person, AI employee, document and department brief lists itself; any of them passed is used as given, company? (get_company), departments? (list_departments), heads? (list_department_heads), people? (list_people), employees? (list_employees), documents? (list_employee_documents), meetingSettings? (get_meeting_settings), companyBrief? (get_company_brief), departmentBriefs? (list_department_briefs)} each exactly as Early returned it; reads only. Returns count, topicLists and, per kind, each record Early has with the same sha256 but missing a creation time or author the workspace recorded (a field Early shows as null), or for a head a different holderKey: company {createdAt}, departments and heads [{functionKey, baseRevision, fields}], people [{person, baseRevision, fields}], employees [{employee, baseRevision, fields}], documents [{employee, kind, key, baseRevision, fields}], meetingSettings {baseRevision, fields} or null, briefs [{scope, functionKey?, baseRevision, sha256, fields}] (fields may include categories: Early has the brief\'s text but no topic list or a different one; topicLists counts those briefs, and count leaves out a brief whose only gap that is; a department\'s fields may include knowledgeStorage: Early\'s differs from the one department sync-state lists, also counted in topicLists and not in count). Send each once more with that baseRevision; Early fills them in without a new revision. outcomeLocations [{functionKey, new?, outcomeStorage}] names each department with outcome storage location changes of this workspace\'s own that Early does not have yet (a new location, a renamed one, or a default chosen here), with the list to pass as outcomeStorage in any save_department for it (Early\'s order and names with those changes; new: Early does not have the department yet); a department whose values are the same is also in departments with the field outcomeStorage, not counted in count or topicLists. outcomeLocationsToRecord [functionKey] names departments whose locations only this workspace\'s copy must take from Early (department mark-outcome-locations-synced; no question). Tasks and outputs are never named: Early fills them from their own records',
+  'migrate-open': '{token (from start_migration or begin_company_access; never shown; pass the data with --data -), companyId (the Early company it named), path? (absolute; a new private folder, else TeamEarly/<name> in the user\'s Documents folder), accept? (true: open it although the records in differs can\'t come in, once the user chose)} opens the moved company from Early in a private folder, after migrate-upload finished and its call was made; from then on the old folder is only read. Returns {status, workspace (use it from now on), previousWorkspace (the old folder, where files that are not in Early stay), company, differs: [{kind, name, id, reason}]}. status: opened, already-open (nothing was changed), choose (nothing was opened: show differs and ask)',
+  'refresh-from-early': '{token? (from begin_company_access; never shown; pass the data with --data -), keep?, accept?} brings this computer\'s private copy of a moved company in step with Early, which holds its records: it never merges. Only before the first refresh of a company that was kept in step by the sync does it send what changed here and is not in Early yet: {status: choose, differs} means nothing changed because these changed on both sides (ask, then pass keep: early or folder), and {status: unsent, unsent} that Early did not take these (fix them, or pass accept: true to have Early\'s version replace them). Without a token it returns {status: needs-access, call: {tool, arguments}} (the Early tool to call first, exactly as given). Returns {status, updated (how many records changed), differs: [{kind, name, id, reason}] (not the same as in Early yet; tried again next time), earlier?: [{operation, status}] (changes whose answer from Early had got lost: saved, with their files now here too, not-saved, or unknown: still not answered, tried again next time), listing?: [{name, visible, status, reason?}] (outcomes hidden or added back with the dashboard\'s buttons, now saved in Early, not-saved, unknown: not answered yet, settled next time, or replaced: a teammate has since chosen the opposite, which stays)}. status: refreshed or current (nothing had changed). Not in use yet: refused unless the switch for working directly with Early is on',
   'migrate-context': '{scope:company|department, functionKey?, actorId?, reviewToken?} preview splitting existing context without changing its text; commit with reviewToken and --confirm',
   'preview-context': '{scope, functionKey?, edits:[{after}|{before,after}|{before,delete:true}]} preview exact edits',
+  'open-from-early': '{companyId (the id from get_company), account? (the signed-in email from whoami), owner? (only after choose-owner: the ID of the person the user named), path? (absolute; a new private folder, else TeamEarly/<name> in the user\'s Documents folder), language? (he), token? (from begin_company_access; never shown; pass the data with --data -)} opens a company that is kept in Early (get_company returns migratedAt) on a computer that does not have it; takes no --workspace. Creates nothing in Early. {status: needs-access, call}: make that call and run this again with its token, which then also works as the company\'s access. {status: choose-owner, owner (their name in Early), people}: nothing was opened, because Early\'s records don\'t tell which person the owner is; ask, then run it again with owner. {status: opened, workspace, company: {id, name}, person: {person, name} (who the account is) or null, people? (while person is null: those without an account), differs} also makes it the default when it is the first company here. already-open: it is on this computer, in workspace',
   'save-context': '{scope, functionKey?, edits, reviewToken} save the explicitly approved preview',
   'import-context': '{scope:company|department, functionKey?, content, earlyRevision, sha256 (Early\'s, of content), reviewToken?} preview replacing the company or department brief with Early\'s revision; save the reviewed preview with --confirm',
   'mark-context-synced': '{scope:company|department, functionKey?, earlyRevision, sha256, earlySha256} record that the company or department brief matches that Early revision (sha256 of the current brief and Early\'s sha256 for that revision, which must be equal)',
@@ -75,11 +88,13 @@ const operations = {
   'persona-profile': '{hireId, action:view|edit, change?:{name?,title?,role?,responsibilities?,avatar?:null|{mediaType,base64}}, reviewToken?, approverId?, reason?}',
   'task-feedback': '{taskId, content} save approved feedback only on this assignment',
   'preview-counterpart': '{hireId, humanId? | name?, virtualMePlaybookId?} inspect the proposed method, inherited lessons and the a/Name the agent takes (rename, when the person is named) before pairing',
-  department: '{action:list|view|create|update|onboard|index|storage|outcome-storage|assign-head|preview-join|join|sync-state|import|mark-synced|head-sync-state|mark-head-synced|mark-outcome-locations-synced, functionKey?, humanId?, name?, purpose?, headTitle?, edits?, actorId?, root?, storageId?, label?, reviewToken?, approverId?, earlyRevision?, sha256?, earlySha256?} manage a company function such as Marketing, Sales, Engineering, Product or Support. A department has exactly one team, which takes its name and purpose. The name is one line of at most 120 characters and the purpose at most 4,000, as Early keeps them. Create and update may also take headTitle (one line, at most 120 characters) to name the head seat; update renames it, alone or with the name and purpose; a renamed seat keeps its title when the department is renamed later. When "Head of <name>" would be over 120 characters, create and a rename ask for headTitle. Join uses name or humanId, title and a teamId or positionId (company-wide CEO omits teamId); see the pairing workflow. Join refuses a person who already holds a seat. assign-head {functionKey, humanId or name, responsibilities?} puts a human in the head seat with their a/Name assistant: created in an empty seat (responsibilities default to leading the department), moved from a member seat of the same department, or kept where it is when they hold another seat; for a seat an AI employee holds, that employee takes their name, or, when they already have an assistant, the assistant takes the seat (or stays where it is) and the AI employee moves to a member seat of the department. Joining the seat of an existing AI employee pairs it with the person and renames it a/<name> (preview-counterpart with the person, then approverId). Running it again for the head of a seat with no assistant gives them one; department view lists such heads as headsWithoutAssistant. storage {functionKey, root?, label?, actorId?, reviewToken?} shows or changes where its knowledge is kept; label names that location as the user calls it, in one line of at most 120 characters, never a path or link (label alone renames existing separate storage; null removes the name). sync-state lists each department\'s name, purpose, createdAt (when the record was created in this workspace; null when not recorded or only estimated), createdBy, updatedBy, changedAt (who created it and made its latest change, and when; each null when not recorded; none is part of the digest), sha256 (of JSON [name, purpose]), the Early revision it last matched, unsendable (why Early would refuse it; only when it would) and knowledgeStorage (null when its knowledge is in the workspace, otherwise {label, categories: null or [{key, title, status, group, required}]}, not part of the digest; or knowledgeStorageUnsendable, why Early would refuse it) and outcomeStorage (when it has outcome storage locations: [{id, label, default}], names only, never a folder; default marks the department\'s shared default; not part of the digest; or outcomeStorageUnsendable, why Early would refuse them) with outcomeStorageSaveDefault (the location this workspace saves new outputs to, or null for the workspace); mark-outcome-locations-synced {functionKey, outcomeStorage (exactly as list_departments or save_department returned it)} takes Early\'s order and names for every location this workspace did not change itself, records Early\'s default as the shared default without changing where this workspace saves new outputs, adds the locations it lacks with no folder, and records what was agreed; head-sync-state lists each head seat\'s title, holder, holderKey (the workspace ID of the person or AI employee holding it; null while open; not part of the digest), createdAt, createdBy, updatedBy, changedAt as sync-state does, and unsendable the same way; import {functionKey, name, purpose, earlyRevision, sha256 (Early\'s), reviewToken?} previews, then saves with --confirm, Early\'s name and purpose for an existing department; mark-synced {functionKey, earlyRevision, sha256, earlySha256} records that it matches that Early revision.',
+  department: '{action:list|view|create|update|onboard|index|storage|outcome-storage|assign-head|preview-join|join|sync-state|import|mark-synced|head-sync-state|mark-head-synced|mark-outcome-locations-synced, functionKey?, humanId?, name?, purpose?, headTitle?, edits?, actorId?, root?, storageId?, label?, reviewToken?, approverId?, earlyRevision?, sha256?, earlySha256?} manage a company function such as Marketing, Sales, Engineering, Product or Support. A department has exactly one team, which takes its name and purpose. The name is one line of at most 120 characters and the purpose at most 4,000, as Early keeps them. Create and update may also take headTitle (one line, at most 120 characters) to name the head seat; update renames it, alone or with the name and purpose; a renamed seat keeps its title when the department is renamed later. When "Head of <name>" would be over 120 characters, create and a rename ask for headTitle. Join uses name or humanId, title and a teamId or positionId (company-wide CEO omits teamId); see the pairing workflow. Join refuses a person who already holds a seat. assign-head {functionKey, humanId or name, responsibilities?} puts a human in the head seat with their a/Name assistant: created in an empty seat (responsibilities default to leading the department), moved from a member seat of the same department, or kept where it is when they hold another seat; for a seat an AI employee holds, that employee takes their name, or, when they already have an assistant, the assistant takes the seat (or stays where it is) and the AI employee moves to a member seat of the department. Joining the seat of an existing AI employee pairs it with the person and renames it a/<name> (preview-counterpart with the person, then approverId). Running it again for the head of a seat with no assistant gives them one; department view lists such heads as headsWithoutAssistant. storage {functionKey, root?, label?, actorId?, reviewToken?} shows or changes where its knowledge is kept; label names that location as the user calls it, in one line of at most 120 characters, never a path or link (label alone renames existing separate storage; null removes the name). sync-state lists each department\'s name, purpose, createdAt (when the record was created in this workspace; null when not recorded or only estimated), createdBy, updatedBy, changedAt (who created it and made its latest change, and when; each null when not recorded; none is part of the digest), sha256 (of JSON [name, purpose]), the Early revision it last matched, unsendable (why Early would refuse it; only when it would), briefHere (true when it has a brief in this workspace to compare with Early\'s; only then) and knowledgeStorage (null when its knowledge is in the workspace, otherwise {label, categories: null or [{key, title, status, group, required}]}, not part of the digest; or knowledgeStorageUnsendable, why Early would refuse it) and outcomeStorage (when it has outcome storage locations: [{id, label, default}], names only, never a folder; default marks the department\'s shared default; not part of the digest; or outcomeStorageUnsendable, why Early would refuse them) with outcomeStorageSaveDefault (the location this workspace saves new outputs to, or null for the workspace); mark-outcome-locations-synced {functionKey, outcomeStorage (exactly as list_departments or save_department returned it)} takes Early\'s order and names for every location this workspace did not change itself, records Early\'s default as the shared default without changing where this workspace saves new outputs, adds the locations it lacks with no folder, and records what was agreed; head-sync-state lists each head seat\'s title, holder, holderKey (the workspace ID of the person or AI employee holding it; null while open; not part of the digest), createdAt, createdBy, updatedBy, changedAt as sync-state does, and unsendable the same way; import {functionKey, name, purpose, earlyRevision, sha256 (Early\'s), reviewToken?} previews, then saves with --confirm, Early\'s name and purpose for an existing department; mark-synced {functionKey, earlyRevision, sha256, earlySha256} records that it matches that Early revision.',
   'people-sync-state': 'List each person (human) as Early keeps them: {person (their ID), name, title, department (key or null), createdAt (when the record was created in this workspace; null when not recorded or only estimated), createdBy, updatedBy, changedAt (who created it and made its latest change, and when; each null when not recorded; none is part of the digest), sha256 (of JSON [name, title or "", department or ""]), early (the Early revision it last matched, or null), unsendable (why Early would refuse it; only when it would)}',
   'mark-person-synced': '{person, earlyRevision, sha256, earlySha256} record that a person matches that Early revision (sha256 from people-sync-state and Early\'s, which must be equal)',
-  'employee-sync-state': '{token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads Early\'s AI employee list itself, employees? (list_employees exactly as returned, in place of a token), statusField? (true or false: whether Early keeps newHire and workflowCount; by default true when an item of employees carries newHire, false when employees lists items without it, else what an earlier list or save result showed)} list each AI employee, active and retired, as Early keeps them (never one still being brought in from Early, also one an older plugin left half done, which team-from-early finishes): {employee (its ID), name, department, role:{id, version, title, source}, responsibilities, title (a display title set apart from the role\'s, or null), schedules ([{workflow, label}] of active workflows, by workflow ID; never the scheduled job), manager, pairedPerson, retiredAt, virtualMePlaybook (the workflow ID that represents the paired person\'s own perspective, or null; kept when retired, like pairedPerson), newHire and workflowCount (only when Early keeps them: whether the dashboard shows its New hire or Start badge, and the number of company business workflows its card counts; false and null when retired), createdAt, createdBy, updatedBy, changedAt (as people-sync-state lists them; an AI employee\'s latest change includes its latest profile edit or schedule label), sha256, legacySha256 (only when Early keeps newHire and workflowCount and early.sha256 equals it: the digest without them; only they are then added), early, unsendable (only when Early would refuse it, such as an active employee with something to send whose name another active one here has, ignoring case and spacing, or, with employees, one Early has that this workspace lacks)}; sha256 is of the JSON array in docs/workspace-data.md. Listed retirements first, then employees Early has, then new ones: save them in this order',
+  'employee-sync-state': '{token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads Early\'s AI employee list itself, employees? (list_employees exactly as returned, in place of a token), statusField? (true or false: whether Early keeps newHire and workflowCount; by default true when an item of employees carries newHire, false when employees lists items without it, true when it is empty, else what an earlier list or save result showed)} list each AI employee, active and retired, as Early keeps them (never one still being brought in from Early, also one an older plugin left half done, which team-from-early finishes): {employee (its ID), name, department, role:{id, version, title, source}, responsibilities, title (a display title set apart from the role\'s, or null), schedules ([{workflow, label}] of active workflows, by workflow ID; never the scheduled job), manager, pairedPerson, retiredAt, virtualMePlaybook (the workflow ID that represents the paired person\'s own perspective, or null; kept when retired, like pairedPerson), newHire and workflowCount (only when Early keeps them: whether the dashboard shows its New hire or Start badge, and the number of company business workflows its card counts; false and null when retired), createdAt, createdBy, updatedBy, changedAt (as people-sync-state lists them; an AI employee\'s latest change includes its latest profile edit or schedule label), sha256, legacySha256 (only when Early keeps newHire and workflowCount and early.sha256 equals it: the digest without them; only they are then added), early (with employees, also the revision Early has when it was saved from here without them), unsendable (only when Early would refuse it, such as an active employee with something to send whose name another active one here has, ignoring case and spacing, or, with employees, one Early has that this workspace lacks)}; sha256 is of the JSON array in docs/workspace-data.md. Listed retirements first, then employees Early has, then new ones: save them in this order. heldBack (only when there are any): [{employee, name, waitsFor}] the ones left out, whose record never goes to Early yet: waitsFor is "documents" while it is still being brought in, or "task" when a task it completed is not in this workspace',
   'mark-employee-synced': '{employee, earlyRevision, sha256, earlySha256, statusField? (true when Early\'s list item or save result carries newHire, false when it does not)} record that an AI employee matches that Early revision (sha256 from employee-sync-state and Early\'s, which must be equal; with or without newHire and workflowCount), and with statusField, whether Early keeps them',
+  'mark-team-synced': '{token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads Early\'s person, AI employee and document lists itself, people?, employees?, documents? (each exactly as Early listed it, in place of a token)} with --confirm: record every person, AI employee (active or retired) and AI employee document that matches Early at once, in place of one mark command each, and whether Early keeps newHire and workflowCount. One that differs from Early\'s, is not in Early or is still being brought in is left as it is. Returns, for each list, {linked (how many it recorded now), alreadyLinked, notLinked (how many here were left as they are)}',
+  'compare-with-early': '{token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads Early\'s person, AI employee and document lists itself, people?, employees?, documents? (each exactly as Early listed it, in place of a token), accountEmail? (the signed-in email from whoami)} reads only: compares them with this workspace and returns only what sign-in has to do. toMark: how many match Early without being recorded so (run mark-team-synced). people and employees: {unchanged (how many need nothing sent), send: [{name, new? (Early lacks it), fieldsOnly? (only its New hire state and workflow count are added), replaces? {by, on} (whose version in Early it replaces, and when that was made), record (the exact fields for save_person or save_employee, baseRevision included)}] in the order to save them, unsendable: [{name, message}]}. documents: {unchanged, send: [{employee, name, documents: [{kind, key, title, baseRevision, new?, fieldsOnly? (only its description, type, onboarding or source moves into its own field), replaces?}]}], unsendable: [{employee, name, kind, key, title, message}]}. documentFields {summaryField, replacesDefaultField, workflowFieldsField, sourceField}: pass these to upload-employee-documents (all but replacesDefaultField) and employee-document-event-sync-state. account (only with accountEmail): {person: {person, name} the account is linked to in Early, or null, peopleWithoutAccount: [{person, name, title, department}] the people of this workspace no account in Early is linked to}. What only Early changed, or only Early has, is left to team-from-early',
   'employee-document-sync-state': '{employee?, summaryField? (true when Early\'s list_employee_documents entries carry a summary field; pass it and the other three true when Early listed none; default false), replacesDefaultField? (true when they carry a replacesDefault field; also used once an upload result showed Early keeps it), workflowFieldsField? (true when they carry a workflowType field, false when Early listed entries without it, which wins over the record; left out when Early listed none, the record of an upload result that showed Early keeps it decides), sourceField? (true when they carry a source field, false when Early listed entries without it; left out, as workflowFieldsField: the record decides; implies workflowFieldsField)} list each AI employee document as Early keeps it (never one of an AI employee still being brought in from Early, which team-from-early finishes, nor a role that is only a placeholder), without content (workspace workflows, archived ones too, and the bundled personal-assistant workflows a paired employee inherits, keyed by their bundled ID): {employee, kind (role, onboarding, playbook or guidance), key ("" for role and onboarding; the workflow ID; "all" or a workflow ID for guidance), title, category, archived, summary (only with summaryField: a workflow\'s one-line description, sent as its own field; null when none, and for other kinds; without summaryField a description goes in a comment at the top of the text, as before), replacesDefault (only with replacesDefaultField: the ID of the shared Assistant default a workflow replaces, which no workspace that brings it in then shows; null when none, and for other kinds), workflowType, onboarding and onboardingTaskId (only with workflowFieldsField: a workflow\'s type, company or starter, whether it is an onboarding workflow, and its onboarding task, sent as their own fields with the description and replaced default, the text then keeping a leading comment only for its provenance or legacyUntyped; null, false and null when none, and for other kinds; without it they stay in that comment, as before), source and sourceVersion (only with sourceField: where a workflow came from, talent-pool (with its role version), assistant (with the shared assistant workflows\' version), generated or company (no version), sent as their own fields, the leading comment then keeping only a provenance role or workflow ID that differs from the AI employee\'s role and the workflow\'s ID; null for other kinds), approvedBy, createdAt (when the document was created in this workspace; null when not recorded or only estimated), createdBy, updatedBy, changedAt (who created it and made its latest change, and when; each null when not recorded; none is part of the digest), sha256 (of JSON [title or "", category or "", archived, content], with summary appended when there is one, and replacesDefault after it when there is one, summary then going as null when there is none; with any of workflowType, onboarding true or onboardingTaskId, all of [summary, replacesDefault, workflowType, onboarding, onboardingTaskId], nulls included; with a source, one more element, the array [source, sourceVersion], appended after that), legacySha256 (only with summaryField, workflowFieldsField or sourceField, for a workflow with a description: the digest earlier versions sent, with the description in a comment at the top of the text; with workflowFieldsField or sourceField, instead the earlier-form digest its Early link matches (the full comment, or the fields without source), when it does; when Early\'s sha256 and early.sha256 both equal it, only the description, type, onboarding or source moves into its own field), early (the Early revision it last matched, or null), starter (only when true: a role or onboarding that never matched Early and is still the text it started with; when Early has another version, that one comes in with team-from-early and this one is never sent), unsendable (why Early would refuse it; only when it would)}',
   'employee-document-event-sync-state': '{employee?, summaryField?, replacesDefaultField?, workflowFieldsField? and sourceField? (as employee-document-sync-state takes them), token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads Early\'s digests itself, and with keysFor ([employees named in fetch]) each one\'s keys too, digests? (list_employee_document_event_digests exactly as returned), keys? ({<employee>: list_employee_document_event_keys for that employee, exactly as returned})} list each approved workflow and guidance change as Early keeps it (never one of an AI employee still being brought in from Early, which team-from-early finishes), oldest first, never its text: {event (its key: the revision ID, else a stable SHA-256 of the saved revision), employee, kind (playbook or guidance), key (the workflow ID; "all" or a workflow ID for guidance), action (add, edit, archive or restore for a workflow: removing one archives it, one saved with the hire, or a bundled personal-assistant workflow edited in place, is an add, and an unedited bundled one has none; add, edit or remove for guidance), changedAt (when it was saved; null unless a real time with a zone), approvedBy, createdBy, reason (null when none), sha256 (of the document after the change, as employee-document-sync-state digests it; null when there is none), unsendable (why Early would refuse it, such as an ID that is not a workspace ID or a reason over 2,000 characters; only when it would)}. With digests or keys, compares with Early instead: matched (employees whose sendable events Early has exactly, by count and SHA-256 of their sorted keys), fetch (employees whose keys to read with list_employee_document_event_keys and pass back in keys), events (the sendable events Early lacks, for employees whose keys were passed), count, batches (those events, in order, in saves of at most 100 to pass as save_employee_document_events events) and unsendable (the events Early would refuse)',
   'mark-employee-document-synced': '{employee, kind, key, earlyRevision, sha256, earlySha256} record that a document matches that Early revision (sha256 from employee-document-sync-state and Early\'s, which must be equal)',
@@ -91,7 +106,7 @@ const operations = {
   'mark-output-synced': '{outputId, earlyRevision, sha256, earlySha256} record that an output matches that Early revision (sha256 from output-sync-state and Early\'s, which must be equal)',
   'upload-outputs': '{token (from begin_output_upload; never shown; pass the data with --data -), outputs:[{outputId, baseRevision}]} send those outputs to Early in one upload and mark each one Early saved; returns each one\'s status (saved, unchanged, conflict, invalid or unsendable) and any `remaining` that need another token',
   download: '{token (from begin_download; never shown; pass the data with --data -), tasks?:[{taskId, localSha256}], outputs?:[{outputId, localSha256}], documents?:[{employee, kind, key, localSha256}] (exactly as import-team returns them, with the localSha256 taken after it brought their AI employees in; anything changed since stays), departments? (list_departments exactly as Early returned it, for where outputs kept in department storage are; left out, the same download brings Early\'s list)} bring in Early\'s tasks, then its outputs, then AI employee documents (each as one version brought in from Early, never sent back as a change; a bundled assistant workflow comes from this plugin), exactly as Early keeps them, adding them or replacing the local ones; an output kept in department storage comes in as its record only, with no text here, and a location Early lists that this workspace lacks is added by name, with no folder; returns each one\'s status (saved, unchanged, missing or refused, with message; keptLocal names a local text kept beside Early\'s; storedAt names where an output kept in department storage is, or storedElsewhere is true when that place is not known here), employees [{employee, name, status: differs, message}] for an AI employee brought in whose record here is not Early\'s once its documents are in (left for the next sign-in to ask), and any `remaining` (pass it as is) that need another token. Never returns their records or text',
-  'team-from-early': '{token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads the five lists below itself; any passed is used as given, departments?, heads?, people?, employees?, documents? (list_departments, list_department_heads, list_people, list_employees, list_employee_documents, each exactly as Early returned it)} reads only. What Early has that this workspace lacks and what only Early changed, to bring in at sign-in: departments [{functionKey, name, change, before?}], people [{person, name, change, before?}], employees [{employee, name, change, retired, before?}], heads [{functionKey, title, holder, change, before?}] and documents [{employee, kind, key, title, change, localSha256}] (change: new, or update when only Early changed it; pending: true on an AI employee, and its documents, whose documents never all came in after an earlier import: it is brought in again to finish it, and until then never offered to send; kept: true with it: changed here meanwhile, so its record stays (name is its name here) and only its documents come in; before: the values here; each with Early\'s revision, sha256, updatedBy, changedAt, savedBy and savedAt), count, and notes {schedules: [names of AI employees whose schedule labels come in without their jobs], roleVersions: [{employee, name, roleId, version, installed}]: roles this plugin has in another version (installed; null when it lacks the role), whose role snapshot then comes from the version it has: listed for every new AI employee on a Talent pool role whose version in Early differs, managers: [{manager (name, or null for none), department (the one they head; null for the CEO), employees: [names]}]: whose manager changes by bringing this in, because here it is whoever heads their department}. A record changed here, or on both sides, is never listed',
+  'team-from-early': '{token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads the five lists below itself; any passed is used as given, departments?, heads?, people?, employees?, documents? (list_departments, list_department_heads, list_people, list_employees, list_employee_documents, each exactly as Early returned it)} reads only. What Early has that this workspace lacks and what only Early changed, to bring in at sign-in: departments [{functionKey, name, change, before?}], people [{person, name, change, before?}], employees [{employee, name, change, retired, before?}], heads [{functionKey, title, holder, change, before?}] and documents [{employee, kind, key, title, change, localSha256}] (change: new, or update when only Early changed it; pending: true on an AI employee, and its documents, whose documents never all came in after an earlier import: it is brought in again to finish it, and until then never offered to send; kept: true with it: changed here meanwhile, so its record stays (name is its name here) and only its documents come in; before: the values here; each with Early\'s revision, sha256, updatedBy, changedAt, savedBy and savedAt), count, and notes {schedules: [names of AI employees whose schedule labels come in without their jobs], roleVersions: [{employee, name, roleId, version, installed}]: roles this plugin has in another version (installed; null when it lacks the role), whose role snapshot then comes from the version it has: listed for every new AI employee on a Talent pool role whose version in Early differs, managers: [{manager (name, or null for none), department (the one they head; null for the CEO), employees: [names]}]: whose manager changes by bringing this in, because here it is whoever heads their department, waitingForTask: [{employee, name}]: AI employees never linked whose documents are all in, but who still look new here though Early no longer has them so: a task they completed is not here, and until it is, their record and changes to it never reach Early}. A record changed here, or on both sides, is never listed',
   'import-team': '{token or tokens (from begin_download, one per download; never shown; pass the data with --data -): the utility downloads the five lists itself, as team-from-early does, departments?, heads?, people?, employees?, documents? (as team-from-early takes them), reviewToken?} preview bringing in what team-from-early lists; save the reviewed preview with --confirm. Brings in departments, then people, AI employees (active and retired: everything a hire writes, with Early\'s authors and times, and its schedule labels without their jobs) and head seats, each from Early\'s item; each one whose digest here would not be Early\'s is left as it was and refused, never marked in step. Returns status saved, departments, people, employees and heads (each with status saved or refused, and message), and documents [{employee, kind, key, localSha256}]: pass them to download to bring the documents in. An AI employee whose documents are still to come is marked in step once they are in',
   'upload-employee-documents': '{token (from begin_employee_upload; never shown; pass the data with --data -), summaryField?, workflowFieldsField? and sourceField? (as employee-document-sync-state takes them), replacesDefaultField? (accepted; not needed), documents:[{employee, kind, key, baseRevision}]} send those documents\' current content (with summaryField, a workflow\'s description as its own summary field; otherwise in the text, as before; a workflow always with the shared default it replaces, null when none: Early\'s result says whether it keeps it, and each is marked in step in that form; with workflowFieldsField, or once a result showed Early keeps them, a workflow\'s type and onboarding as their own fields, otherwise in its leading comment; a result without workflowType clears that record; likewise with sourceField, or once a result showed Early keeps it, a workflow\'s source and sourceVersion, a result without source clearing that record), with their createdAt, createdBy, updatedBy and changedAt as employee-document-sync-state lists them, to Early in one upload and mark each one Early saved; returns each one\'s status (saved, unchanged, conflict, invalid or too-long) and any `remaining` that need another token',
   'talent-pool-roles': '{release?} reads only; needs no workspace. The Talent pool roles as hiring compares them, from the Talent pool in use (the newest release, bundled with this plugin or brought in from Early, that Early has not withdrawn) or the named release: {release, source (early or bundled), roles:[{role, version, title, defaultName, description, triggers, domain, draft, workflows:[{workflow, title, summary}]}]}. With --talent-pool, that folder (source: folder, release: null)',
@@ -145,13 +160,13 @@ const STARTING_HEADS = [
   ['sales','Sales','Finds, wins and keeps customers.','sales/head-of-sales'],
   ['operations','Operations','Keeps the company running: people, admin and internal processes.','operations/head-of-operations']
 ];
-const readOnly = new Set(['verify-sign-in','forget-sign-in','talent-pool-roles','talent-pool-workflow','talent-pool-status','team-from-early','import-team','workflow-migration','workflow-cleanup','company','bookkeeping-gaps','task-sync-state','task-upload-plan','output-sync-state','output-upload-plan','import-task','import-meeting-settings','people-sync-state','employee-sync-state','employee-document-sync-state','employee-document-event-sync-state','employee-document-upload-plan','migrate-context','department-outcome-storage-read','department-outcome-locations-plan','department-storage-read','department-sync-state','department-head-sync-state', 'meeting-workflow', 'list-meeting-actions', 'list-meetings', 'show-meeting', 'workspace', 'workspace-timezone', 'department-roster', 'preview-hire', 'preview-join', 'read-context', 'preview-context', 'import-context', 'preview-retirement', 'preview-counterpart', 'list-playbooks', 'list-business-workflows', 'list-tasks', 'read-task-context', 'resume-task', 'preview-close-task', 'preview-outcome-backfill', 'show-output', 'outcome-location', 'outcome-groups']);
-const refreshAfter = new Set(['save-import-team','save-workflow-migration','save-workflow-cleanup','save-import-task','download','save-migrate-context','configure-meeting-workflow','save-import-meeting-settings','set-outcome-visibility','repair-meeting','save-meeting', 'create-company', 'rename-company', 'link-owner', 'save-context', 'save-import-context', 'department-join', 'hire', 'start-team', 'retire-employee', 'task-feedback', 'task-session', 'start-task', 'complete-step', 'close-task', 'save-outcome-summary', 'backfill-outcome-summaries', 'save-output', 'approve-output', 'migrate-organization']);
+const readOnly = new Set(['refresh-from-early','open-from-early','verify-sign-in','forget-sign-in','talent-pool-roles','talent-pool-workflow','talent-pool-status','team-from-early','import-team','workflow-migration','workflow-cleanup','company','migrate-preview','migrate-start','migrate-records','bookkeeping-gaps','compare-with-early','task-sync-state','task-upload-plan','output-sync-state','output-upload-plan','import-task','import-meeting-settings','people-sync-state','employee-sync-state','employee-document-sync-state','employee-document-event-sync-state','employee-document-upload-plan','migrate-context','department-outcome-storage-read','department-outcome-locations-plan','department-storage-read','department-sync-state','department-head-sync-state', 'meeting-workflow', 'list-meeting-actions', 'list-meetings', 'show-meeting', 'workspace', 'workspace-timezone', 'department-roster', 'preview-hire', 'preview-join', 'read-context', 'preview-context', 'import-context', 'preview-retirement', 'preview-counterpart', 'list-playbooks', 'list-business-workflows', 'list-tasks', 'read-task-context', 'resume-task', 'preview-close-task', 'preview-outcome-backfill', 'show-output', 'outcome-location', 'outcome-groups']);
+const refreshAfter = new Set(['migrate-open','open-from-early','save-import-team','save-workflow-migration','save-workflow-cleanup','save-import-task','download','save-migrate-context','configure-meeting-workflow','save-import-meeting-settings','set-outcome-visibility','repair-meeting','save-meeting', 'create-company', 'rename-company', 'link-owner', 'add-person', 'save-context', 'save-import-context', 'department-join', 'hire', 'start-team', 'retire-employee', 'task-feedback', 'task-session', 'start-task', 'complete-step', 'close-task', 'save-outcome-summary', 'backfill-outcome-summaries', 'save-output', 'approve-output', 'migrate-organization']);
 const personaOperations = new Map([['assistant-setup', 'assistant-setup'], ['playbook', 'playbook'], ['persona-profile', 'profile'], ['schedule', 'schedule']]);
-const personaWriters = new Set(['save-import-team','save-workflow-migration','save-workflow-cleanup','department-outcome-storage','save-migrate-context','department-storage','save-context','save-import-context','mark-context-synced','assistant-setup','playbook', 'persona-profile', 'schedule',
+const personaWriters = new Set(['save-refreshed-team','save-import-team','save-workflow-migration','save-workflow-cleanup','department-outcome-storage','save-migrate-context','department-storage','save-context','save-import-context','mark-context-synced','assistant-setup','playbook', 'persona-profile', 'schedule',
   'start-task', 'hire', 'start-team', 'department-join', 'retire-employee', 'migrate-organization',
   'task-feedback', 'task-session', 'complete-step', 'close-task', 'save-outcome-summary', 'backfill-outcome-summaries', 'save-output', 'approve-output', 'set-outcome-visibility',
-  'department-create', 'department-update', 'department-import', 'mark-department-synced', 'mark-department-head-synced', 'mark-person-synced', 'mark-employee-synced', 'mark-employee-document-synced', 'mark-employee-documents-uploaded', 'department-assign-head', 'save-workspace-timezone',
+  'department-create', 'department-update', 'department-import', 'mark-department-synced', 'mark-department-head-synced', 'mark-person-synced', 'mark-employee-synced', 'mark-team-synced', 'mark-employee-document-synced', 'mark-employee-documents-uploaded', 'department-assign-head', 'save-workspace-timezone',
   'mark-task-synced', 'mark-tasks-uploaded', 'save-import-task', 'mark-output-synced', 'mark-outputs-uploaded', 'save-download', 'mark-outcome-locations-synced']);
 
 function resolveInvocation(command, args, confirm) {
@@ -319,6 +334,11 @@ export const employeeDigest = employee => {
  */
 export const earlyKeepsEmployeeStatus = earlyEmployees => Array.isArray(earlyEmployees) &&
   earlyEmployees.some(item => item && typeof item === 'object' && Object.hasOwn(item, 'newHire'));
+/**
+ * Whether Early's record of an active AI employee was saved without its New hire state and workflow count, as the
+ * first sign-in of a company once did: Early then answers newHire false, which nobody said. A save with them always has a count.
+ */
+const withoutStatus = item => item.retiredAt == null && item.newHire === false && item.workflowCount === null;
 const earlyRevisionOf = value => {
   requireThat(Number.isSafeInteger(value) && value > 0, 'earlyRevision must be a positive whole number');
   return value;
@@ -357,15 +377,17 @@ function personWithId(workspace, humanId) {
   const { data } = openWorkspace(workspace);
   return byId(data.load(data.orgPath).humans, humanId, 'person').id;
 }
+const sameName = (a, b) => [a, b].map(name => name.trim().replace(/\s+/g, ' ').toLowerCase()).every((name, _, [first]) => name === first);
 // The person named `name` in this workspace, added without a seat when no one has that name.
 function personNamed(workspace, name) {
   const clean = text(name, 'Your name').trim().replace(/\s+/g, ' ');
   refuse(lineProblem(clean, 'Your name', PERSON_NAME_MAX_LENGTH));
-  const { data } = openWorkspace(workspace);
+  const { data, company } = openWorkspace(workspace);
   return data.withRecoverableLock(['persona-configuration.lock'], () => {
     const org = data.load(data.orgPath);
-    const found = org.humans.find(person => person.name.trim().replace(/\s+/g, ' ').toLowerCase() === clean.toLowerCase());
+    const found = org.humans.find(person => sameName(person.name, clean));
     if (found) return found.id;
+    requireThat(!keptInEarly(company), company.name + ' is kept in Early. Add ' + clean + ' with add-person first, then join with their humanId');
     const personId = id('human');
     org.humans.push(stampRecord({ id: personId, name: clean }, null, now(), undefined, personId));
     data.write(data.orgPath, json(org));
@@ -758,6 +780,14 @@ function checkOutputBacklinks(data, task) {
   }
 }
 
+/** In a company kept in Early an outcome's files are only on the computer that saved them, so it says so instead of naming a path. */
+function checkFilesHere(data, entry, revision, source, optional) {
+  if (optional || entry.record.storageId || !keptInEarly(data.load(['company.json']))) return;
+  const names = [revision.id+'.md',...(revision.files ?? []).map(file=>file.name)];
+  requireThat(names.every(name=>source.isFile([...entry.dir,'revisions',name])),
+    'The files of "'+entry.record.title+'" are not all on this computer. Early keeps the record of an outcome, not its files: do this on a computer that has them, or put them back first');
+}
+
 // Only approval and review (verifyFiles on) read and compare supporting files; views skip them.
 function checkedRevision(data, entry, revisionId, {metadataOnly=false,allowUnavailable=false,verifyFiles=true}={}) {
   const revision = byId(entry.record.revisions, revisionId, 'revision');
@@ -779,6 +809,7 @@ function checkedRevision(data, entry, revisionId, {metadataOnly=false,allowUnava
       // workspace. Department storage keeps its own answer: a missing file there means it is unavailable.
       // Only an output brought in from Early (it has an Early link) may lack them; elsewhere a missing file is an error.
       const optional=allowUnavailable && !entry.record.storageId && data.isFile([...entry.dir,'early.json']);
+      checkFilesHere(data,entry,revision,source,optional);
       content=source.read(parts,optional);
       if(content===undefined) contentUnavailable=NOT_HERE;
       else {
@@ -1326,6 +1357,7 @@ function execute(command, args, options, locked = false) {
   // EARLY_TEAMS_CONFIG moves the saved default elsewhere, for tests that must never see a real one.
   const config = process.env.EARLY_TEAMS_CONFIG || path.join(os.homedir(), '.config', 'early-teams', 'config.json');
   if(command==='company') return companyOperation(args,{config,confirmed:options.confirm===true,openWorkspace,personNamed,personWithId,
+    continuesIn:(root,companyId)=>movedTo(readMigration(migrationFile(config,root,companyId))),
     createCompany:(payload,workspace)=>execute('create-company',payload,{...options,workspace,reviewed:true})});
   const selection = options.workspace;
   const pinnedId = options['company-id'];
@@ -1359,7 +1391,10 @@ function execute(command, args, options, locked = false) {
       const { data, company } = checked(selection);
       checkPin(company);
       // The company's creation time as Early keeps it: null when not recorded or only estimated.
-      result.active = { path: data.root, company, createdAt: authorshipOf(company.recordMetadata).createdAt,
+      const previousWorkspace = previousWorkspaceOf(data.root,company.id);
+      const continuesIn = movedTo(readMigration(migrationFile(config,data.root,company.id)));
+      const previousId = previousWorkspace && JSON.parse(store(previousWorkspace).read(['company.json'],true) ?? '{}').id;
+      result.active = { path: data.root, company, ...(previousWorkspace ? {previousWorkspace} : {}), ...(previousId && previousId !== company.id ? {previousCompanyId:previousId} : {}), ...(continuesIn ? {continuesIn} : {}), ...(keptInEarly(company) ? {savesInEarly:true} : {}), createdAt: authorshipOf(company.recordMetadata).createdAt,
         sessionHumanId: sessionHumanId(config, company.id, () => data.load(data.orgPath).humans) };
     }
     return result;
@@ -1393,9 +1428,15 @@ function execute(command, args, options, locked = false) {
     return { company, workspace: data.root, owner, savedDefault: args.makeDefault === true };
   }
   requireThat(selection, 'Pass the confirmed --workspace path; use workspace to inspect the saved default');
-  const { data, company } = checked(selection);
+  const { data: files, company } = checked(selection);
+  const data = options.locked ? withoutLocked(files,options.locked) : files; // only while moving to Early
   requireThat(readOnly.has(command) || (personaOperations.has(command) && personaReadOnly(args)) || departmentPreview(command,args) || pinnedId, 'Pass the confirmed --company-id for this workspace');
   checkPin(company);
+  // One company never goes on in two places: once it was opened from Early, its old folder is only read.
+  if (!readOnly.has(command) && !(personaOperations.has(command) && personaReadOnly(args)) && !departmentPreview(command,args)) {
+    const continues = movedTo(readMigration(migrationFile(config,data.root,company.id)));
+    if (continues) throw Object.assign(new Error(company.name+' has moved to Early and continues in '+continues+'. This older folder is only for reading now, so nothing was changed'),{code:'COMPANY_MOVED'});
+  }
   if (command === 'workspace-use' || command === 'workspace-set-default') {
     if (command === 'workspace-set-default') setDefault(data.root, company.id);
     return { company, workspace: data.root, savedDefault: command === 'workspace-set-default' };
@@ -1516,7 +1557,7 @@ function execute(command, args, options, locked = false) {
    * when the employee retires. Which job runs a schedule stays here. Reads only.
    */
   let companyTasks;
-  const employeeRecord = (hire,statusField = org.earlyKeepsEmployeeStatus === true) => {
+  const employeeRecord = (hire,statusField = org.earlyKeepsEmployeeStatus === true,item) => {
     const current = effectiveHire(hire);
     const view = personaView(repository,hire);
     const optional = value => earlyText(value) || null;
@@ -1543,8 +1584,10 @@ function execute(command, args, options, locked = false) {
     const sha256 = employeeDigest(status);
     // The digest it last matched in Early before Early kept these fields: only they are added.
     const legacySha256 = employeeDigest(record);
+    // Saved from here without them and never linked, it is that same record: only they are added.
+    const link = early ?? (item && withoutStatus(item) && item.sha256 === legacySha256 ? {revision:item.revision,sha256:item.sha256} : null);
     return withUnsendable({...status,...authorshipOf(current.recordMetadata),sha256,
-      ...(legacySha256 !== sha256 && early?.sha256 === legacySha256 ? {legacySha256} : {}),early},employeeProblem(status));
+      ...(legacySha256 !== sha256 && link?.sha256 === legacySha256 ? {legacySha256} : {}),early:link},employeeProblem(status));
   };
   const allHires = () => [...org.hires,...(org.retiredHires ?? [])];
   /**
@@ -1616,24 +1659,44 @@ function execute(command, args, options, locked = false) {
     if (document.content === rolePlaceholder(role)) return 'placeholder';
     return document.content === importedRole(options,role).source ? 'starter' : null;
   };
+  /** Whether an AI employee looks new here though Early's record (`item`) no longer has it so. */
+  const newOnlyHere = (hire,item) => !hire.retiredAt && item?.newHire === false && !withoutStatus(item) &&
+    showsNewHire(personaView(repository,hire),companyTasks ??= readableTasks(data));
   /**
    * Whether an older plugin left an AI employee half brought in: never linked, with its role still a
-   * placeholder, a schedule from Early for a workflow that is not here yet, or fewer business workflows
-   * here, archived ones included, than Early's record of it (`item`) counts. Its record would lose
-   * those schedules or that count in Early, so it is not offered until its documents are in.
+   * placeholder, a schedule from Early for a workflow that is not here yet, a New hire badge here that
+   * Early's record of it (`item`) no longer has (it is never new again, so what ended that is not here
+   * yet), or fewer business workflows here than `item` counts. Its record would lose those schedules
+   * or that count in Early, or get the badge back, so it is not offered until its documents are in.
+   * Returns what it waits for: 'documents', 'task' (only a completed task is missing), or null.
    */
   const leftUnfinished = (hire,item) => {
-    if (hire.early || hire.earlyPending) return false;
+    if (hire.early || hire.earlyPending) return null;
     const view = personaView(repository,hire);
     const here = new Set([...view.ids,...view.inherited.map(book=>book.id)]);
+    if (view.state.revisions.some(({target,broughtIn})=>broughtIn && target.kind === 'schedule' &&
+      !here.has(target.playbookId) && view.schedule(target.playbookId))) return 'documents';
+    if (starterOf({employee:hire.id,kind:'role',content:view.profile.role,early:hire.earlyDocuments?.[documentLinkKey('role','')]}) === 'placeholder') return 'documents';
+    if (!item || hire.retiredAt) return null;
+    companyTasks ??= readableTasks(data);
+    // A workflow archived here counts, as Early may not know yet. Two that Early's count leaves out do
+    // not: one that came in archived, and an onboarding workflow left over once it was no longer new,
+    // which Early says it is even while it still looks new here.
     const paired = org.humans.some(human=>human.id === hire.humanId);
-    return view.state.revisions.some(({target,broughtIn})=>broughtIn && target.kind === 'schedule' &&
-        !here.has(target.playbookId) && view.schedule(target.playbookId)) ||
-      (item && !hire.retiredAt && item.workflowCount > view.ids.filter(playbookId=>{
-        const book = view.getPlaybook(playbookId);
-        return book && (book.workflowType ?? 'company') === 'company' && !(paired && book.category);
-      }).length) ||
-      starterOf({employee:hire.id,kind:'role',content:view.profile.role,early:hire.earlyDocuments?.[documentLinkKey('role','')]}) === 'placeholder';
+    const leftover = item.newHire === false ? leftoverOnboardingIds(view,companyTasks,{noLongerNew:true}) : new Set();
+    const missing = item.workflowCount > view.ids.filter(playbookId=>{
+      const book = view.getPlaybook(playbookId);
+      return book && (book.workflowType ?? 'company') === 'company' && !(paired && book.category) && !leftover.has(playbookId) &&
+        !(book.archived && view.latest({kind:'playbook',playbookId})?.broughtIn);
+    }).length;
+    return missing ? 'documents' : newOnlyHere(hire,item) ? 'task' : null;
+  };
+  /** Records (or forgets) that Early keeps New hire and workflow count, as its list or save result showed; returns whether that changed. */
+  const recordStatusField = statusField => {
+    if (statusField === (org.earlyKeepsEmployeeStatus === true)) return false;
+    if (statusField) org.earlyKeepsEmployeeStatus = true;
+    else delete org.earlyKeepsEmployeeStatus;
+    return true;
   };
   /** Records that a document matches an Early revision on its hire; returns whether that changed anything. */
   const linkDocument = ({employee,kind,key:docKey},early) => {
@@ -1820,6 +1883,8 @@ function execute(command, args, options, locked = false) {
       const hire = !newEmployees.has(id.employee) && allHires().find(record=>record.id === id.employee);
       if (!hire && !newEmployees.has(id.employee)) return [];
       const local = hire ? findDocument(documentsHere(id.employee),id) : undefined;
+      // Guidance removed in Early that isn't here either: nothing to bring in.
+      if (!local && item.sha256 === REMOVED_GUIDANCE_DIGEST) return [];
       // A pending employee's document not yet linked to Early's revision is still to come.
       // One linked to that revision, or a newer one (the list is older), is not.
       const pending = pendingEmployees.has(id.employee) && savedInEarly(item) &&
@@ -1844,7 +1909,14 @@ function execute(command, args, options, locked = false) {
     const names = new Map([...allHires().map(hire=>[hire.id,effectiveHire(hire).name]),...plannedEmployees.map(entry=>[entry.employee,entry.name])]);
     const nameOf = employee => names.get(employee) ?? null;
     const count = Object.values(plan).reduce((total,list)=>total+list.length,0);
-    return {plan,statusField,form,early,count,notes:{schedules:scheduled,roleVersions,managers:managersAfterImport(org,plan,nameOf)}};
+    // Never linked and new only here, with every document in: what ended that in Early is a completed
+    // task that is not here. Nothing of its record reaches Early until the task is.
+    const waitingForTask = early.employees.filter(savedInEarly).flatMap(item => {
+      const hire = allHires().find(record=>record.id === item.employee);
+      return hire && !hire.early && !hire.earlyPending && newOnlyHere(hire,item) &&
+        !plannedDocuments.some(entry=>entry.employee === item.employee) ? [{employee:hire.id,name:effectiveHire(hire).name}] : [];
+    });
+    return {plan,statusField,form,early,count,notes:{schedules:scheduled,roleVersions,managers:managersAfterImport(org,plan,nameOf),waitingForTask}};
   };
   /** The plan as the user sees it, without Early's items, and the review token that binds it. */
   const teamPlanView = ({plan,count,notes}) => {
@@ -2061,11 +2133,11 @@ function execute(command, args, options, locked = false) {
       if (pendingDocuments.has(employeeId)) hire.earlyPending = {...linkOf(item),manager:item.manager ?? null};
       else hire.early = linkOf(item);
       stamped.add(hire);
-      // Its digest here; with `manager`, as if its manager were that one (Early's).
-      return manager => {
+      // Its digest here; with `early`, as if it had these fields of Early's, such as its manager.
+      return early => {
         const own = employeeRecord(hire,statusField);
-        const record = manager === undefined ? own : {...own,manager};
-        if (!pendingDocuments.has(employeeId)) return manager === undefined ? own.sha256 : employeeDigest(record);
+        const record = {...own,...early};
+        if (!pendingDocuments.has(employeeId)) return early === undefined ? own.sha256 : employeeDigest(record);
         // What its documents and tasks decide is checked once they are in.
         return employeeDigest({...record,schedules:Array.isArray(item.schedules) ? item.schedules : [],
           ...(statusField ? {newHire:item.newHire === true,workflowCount:item.workflowCount ?? null} : {})});
@@ -2081,8 +2153,10 @@ function execute(command, args, options, locked = false) {
       requireThat(['open','person','ai_employee'].includes(kind),'Early\'s head seat has no holder kind');
       const home = org.teams.find(team=>team.id === department.teamIds[0]);
       const seat = org.positions.find(position=>position.kind === 'function-lead' && department.teamIds.includes(position.teamId)) ?? leadershipSeat(org,home);
+      // A person who heads a department may have their AI counterpart in another one, such as the CEO's: it stays there.
+      const comesAlong = hire => company.openedFromEarly !== true || department.teamIds.includes(hire.teamId);
       const holder = kind === 'open' ? null : kind === 'person'
-        ? org.hires.find(hire=>hire.humanId === item.holderKey) ?? org.humans.find(human=>human.id === item.holderKey)
+        ? org.hires.find(hire=>hire.humanId === item.holderKey && comesAlong(hire)) ?? org.humans.find(human=>human.id === item.holderKey)
         : org.hires.find(hire=>hire.id === item.holderKey && !hire.humanId);
       requireThat(kind === 'open' || holder,'Its holder is not in this workspace');
       const isHire = holder && org.hires.includes(holder);
@@ -2113,9 +2187,19 @@ function execute(command, args, options, locked = false) {
       return () => { const head = departmentHead(departments(org).find(entry=>entry.functionKey === functionKey));
         return departmentHeadDigest(head.title,head.holder); };
     };
-    const sameButManager = entry => { try { return entry.check(entry.earlyManager) === entry.sha256; } catch { return false; } };
+    const sameBut = (entry,early) => { try { return entry.check(early) === entry.sha256; } catch { return false; } };
+    const sameButManager = entry => sameBut(entry,{manager:entry.earlyManager});
+    // Early has a head's record apart from the AI employee's own, which may still name the department before.
+    const sameButHeads = entry => company.openedFromEarly === true && entry.earlyManager !== undefined && sameBut(entry,{manager:entry.earlyManager,department:entry.earlyDepartment}) &&
+      org.positions.some(seat=>seat.kind === 'function-lead' && 'employee:'+seat.hireId === entry.name);
     const steps = [['departments',entry=>'department:'+entry.functionKey,applyDepartment],['people',entry=>'person:'+entry.person,applyPerson],
       ['employees',entry=>'employee:'+entry.employee,applyEmployee],['heads',entry=>'head:'+entry.functionKey,applyHead]];
+    // A person with no title or department of their own shows their seat's. Early keeps the two apart, so a new head
+    // may have none there yet: in a company opened from Early the person comes in all the same.
+    const sameButSeat = entry => {
+      const human = company.openedFromEarly === true && org.humans.find(person=>'person:'+person.id === entry.name);
+      return Boolean(human) && entry.sha256 === personDigest({person:human.id,name:earlyText(human.name),title:earlyText(human.title) || null,department:departmentOfTeam(human.teamId)});
+    };
     const refused = new Map();
     // Each failed pass refuses at least one more record, so this ends; the cap only guards that.
     const passes = steps.reduce((total,[list])=>total+plan[list].length,0)+1;
@@ -2127,7 +2211,7 @@ function execute(command, args, options, locked = false) {
         for (const entry of plan[list]) {
           if (entry.kept || refused.has(name(entry))) continue;
           try { written.push({name:name(entry),check:apply(entry),sha256:entry.item.sha256,
-            ...(list === 'employees' ? {earlyManager:entry.item.manager ?? null} : {})}); }
+            ...(list === 'employees' ? {earlyManager:entry.item.manager ?? null,earlyDepartment:entry.item.department ?? null} : {})}); }
           catch (error) { refused.set(name(entry),error.message); failed = true; }
         }
       }
@@ -2138,6 +2222,7 @@ function execute(command, args, options, locked = false) {
         // Only its manager differs: here it is whoever heads its department, which Early may not have
         // yet. It comes in linked to Early's revision, so the next sign-in sends the manager as a change here.
         if (sha256 !== entry.sha256 && entry.earlyManager !== undefined && sameButManager(entry)) continue;
+        if (sha256 !== entry.sha256 && (sameButSeat(entry) || sameButHeads(entry))) continue;
         if (sha256 !== entry.sha256) {
           refused.set(entry.name,'It would not be the same as Early\'s here, so it was left as it was');
           failed = true;
@@ -2209,7 +2294,9 @@ function execute(command, args, options, locked = false) {
       const revision = earlyRevisionOf(view.revision);
       requireThat(typeof view.content === 'string' && typeof view.sha256 === 'string','Early\'s document does not match its digest');
       // Early's digest of a Talent pool workflow may still name its source "catalog", as before the rename.
-      const current = documentDigest(earlyDocumentFields(view));
+      // Removed guidance keeps no text, and Early gives it a digest of its own.
+      const removed = view.removed === true && id.kind === 'guidance';
+      const current = removed ? REMOVED_GUIDANCE_DIGEST : documentDigest(earlyDocumentFields(view));
       requireThat(current === view.sha256 || (view.source === 'talent-pool' &&
         documentDigest({...earlyDocumentFields(view),source:'catalog'}) === view.sha256),'Early\'s document does not match its digest');
       const hire = allHires().find(record=>record.id === id.employee);
@@ -2225,7 +2312,7 @@ function execute(command, args, options, locked = false) {
       // listed with them null and carries them in its text's header: it digests in that stored form.
       const storedForms = [viewForm,{...viewForm,sourceField:false},{...viewForm,workflowFieldsField:false,sourceField:false}];
       const local = () => {
-        const digests = storedForms.map(each=>findDocument(documentsOf(id.employee,each),id)?.sha256);
+        const digests = storedForms.map(each=>findDocument(documentsOf(id.employee,each),id)?.sha256 ?? (removed ? REMOVED_GUIDANCE_DIGEST : undefined));
         return digests.some(sha256=>sha256 === current || sha256 === view.sha256) ? view.sha256 : digests[0];
       };
       const link = () => {
@@ -2249,7 +2336,7 @@ function execute(command, args, options, locked = false) {
         earlyWorkflowVersion(view,{roleId:hire.roleId,workflowId:id.key}));
       else {
         const target = id.key === 'all' ? {kind:'guidance',scope:'all'} : {kind:'guidance',scope:'playbook',playbookId:id.key};
-        add(target,persona.guidance(id.key === 'all' ? undefined : id.key) ?? null,view.content);
+        add(target,persona.guidance(id.key === 'all' ? undefined : id.key) ?? null,removed ? null : view.content);
       }
       let saved;
       try { saved = local(); } catch { saved = null; }
@@ -2349,6 +2436,20 @@ function execute(command, args, options, locked = false) {
       requireThat(args.reviewToken === view.reviewToken,'What Early has, or this workspace, changed since the preview; preview again');
       return importTeam(planned);
     }
+    case 'add-person': {
+      requireThat(Object.keys(args).every(key=>['name','approverId'].includes(key)), 'Add person takes name and approverId');
+      const name = text(args.name,'The person\'s name').trim().replace(/\s+/g,' ');
+      refuse(lineProblem(name,'The person\'s name',PERSON_NAME_MAX_LENGTH));
+      const found = org.humans.find(human=>sameName(human.name,name));
+      if (found) return {status:'already-there', person:{id:found.id, name:found.name}};
+      // Who adds them: the person named, or whoever uses this computer. Someone nobody knows here yet adds themselves.
+      const by = args.approverId !== undefined ? byId(initialOrg.humans,key(args.approverId,'approverId'),'person').id
+        : sessionHumanId(config,company.id,()=>initialOrg.humans);
+      const human = {id:id('human'), name};
+      org.humans.push(human);
+      editOrg(by ?? human.id);
+      return {status:'saved', person:human};
+    }
     case 'link-owner': {
       requireThat(Object.keys(args).every(key=>key==='email'), 'Unexpected owner link field');
       requireThat('email' in args, 'email is required (an email address, or null to remove it)');
@@ -2388,7 +2489,7 @@ function execute(command, args, options, locked = false) {
       return refreshDashboard(data, company, args.crmSnapshots ?? [], args.preview===true);
     case 'department-outcome-storage':
     case 'department-outcome-storage-read':
-      return configureOutcomeStorage(data,company,org,args);
+      return configureOutcomeStorage(data,company,org,args,storageInEarly(config,data,company,args.functionKey)?.outcomeStorage);
     case 'department-outcome-locations-plan':
     case 'mark-outcome-locations-synced': {
       requireThat(Object.keys(args).every(field=>['functionKey','outcomeStorage'].includes(field)),
@@ -2402,7 +2503,7 @@ function execute(command, args, options, locked = false) {
     }
     case 'department-storage':
     case 'department-storage-read':
-      return configureDepartmentStorage(data, company, org, args);
+      return configureDepartmentStorage(data, company, org, args, storageInEarly(config,data,company,args.functionKey)?.knowledgeStorage);
     case 'migrate-context':
     case 'save-migrate-context':
     case 'read-context':
@@ -2507,6 +2608,130 @@ function execute(command, args, options, locked = false) {
       editTask(task,at);
       return { taskId: task.id, feedback: entry, taskCompletedNow: false };
     }
+    case 'migrate-preview':
+    case 'migrate-records':
+      // migrate-records is internal to migrate-upload: the records themselves, with their content.
+      requireThat(command === 'migrate-records' || Object.keys(args).length === 0, 'Migrate preview takes no fields');
+      for (const list of ['humans','hires']) requireThat(Array.isArray(org[list]), data.orgPath.join('/')+' has no list of '+list);
+      try {
+        // An AI employee whose files this session may not read is named, and everything else still counts.
+        const locked = lockedRecords(data,allHires());
+        // Sent without them, other records could be wrong too, such as a department's head by an old name.
+        const [unreadable] = [...locked.employees.values(),...(locked.work ? ['work'] : [])];
+        requireThat(command === 'migrate-preview' || !unreadable,'This session has no permission to read '+unreadable+', so nothing was sent');
+        const context = {data,company,org,hires:allHires(),locked,viewOf:hire=>personaView(repository,hire),
+          run:(name,input = {})=>execute(name,input,{...options,locked},true)};
+        const read = readCompany(command === 'migrate-preview' ? context : {...context,inEarly:args.employees});
+        const {records,refused} = withoutCutText(companyRecords({read,org,hires:allHires(),
+          documentsOf:()=>read.moving.flatMap(employee=>documentsOf(employee,{summaryField:true,replacesDefaultField:true,workflowFieldsField:true,sourceField:true}))}));
+        read.refused.push(...refused);
+        if (command === 'migrate-preview') return migratePreview(context,read);
+        return {records,refused:read.refused,partly:read.partly,stays:read.stays,linkedTo:company.earlyCompanyId ?? null};
+      } catch (error) {
+        // It only reads, so this is never a blocked save.
+        if (blockedFolder(error)) throw new Error('This session has no permission to read '+error.path);
+        throw error;
+      }
+    case 'save-refreshed-team':
+      // Internal to refresh-from-early: the team as Early has it now, built in the folder `from`.
+      return saveRefreshedTeam({data,company,org,from:args.from,early:args.company});
+    case 'save-opened-details': {
+      // Internal to migrate-open: what a sign-in does not bring in. Seats, how each AI employee was hired,
+      // photos and the full history, put before the versions that just came in, which stay the current ones.
+      const text = value => typeof value === 'string' && value.trim() ? value.trim() : undefined;
+      const put = (record,fields) => { for (const [name,value] of Object.entries(fields)) if (value === undefined || value === null) delete record[name]; else record[name] = value; };
+      for (const item of args.employees) {
+        const hire = allHires().find(record=>record.id === item.employee);
+        if (!hire) continue;
+        put(hire,{approvedBy:item.approvedBy ?? hire.approvedBy,talentPoolRelease:item.talentPoolRelease ?? hire.talentPoolRelease});
+        if (hire.retiredAt) put(hire,{formerPositionId:item.formerSeat,formerLinkedHuman:item.formerPerson
+          ? {id:item.formerPerson,name:org.humans.find(human=>human.id === item.formerPerson)?.name ?? item.formerPerson} : undefined});
+      }
+      const claimed = new Set(), renamed = new Map(), seats = args.seats.filter(item=>!item.removed);
+      for (const item of seats) {
+        const team = item.department ? org.teams.find(entry=>entry.functionKey === item.department) : undefined;
+        if (item.department && !team) continue;
+        const lead = item.kind === 'ceo' || item.kind === 'function-lead';
+        let position = org.positions.find(entry=>!claimed.has(entry) && (lead ? entry.kind === item.kind && (item.kind === 'ceo' || entry.teamId === team?.id)
+          : item.holder && (entry.hireId ?? entry.humanId) === item.holder && (!entry.kind || entry.kind === 'member')));
+        // A department's head has a record of its own, already in: a seat saved before that changed never undoes it.
+        const head = item.kind === 'function-lead' && position ? {title:position.title,hireId:position.hireId,humanId:position.humanId} : undefined;
+        const holder = head ? {hireId:head.hireId,humanId:head.humanId} : org.hires.some(hire=>hire.id === item.holder) ? {hireId:item.holder}
+          : org.humans.some(human=>human.id === item.holder) ? {humanId:item.holder} : {};
+        if (!position) org.positions.push(position = {});
+        claimed.add(position);
+        delete position.hireId;
+        delete position.humanId;
+        if (position.id && position.id !== item.seat) renamed.set(position.id,item.seat);
+        put(position,{id:key(item.seat,'seat ID'),title:head?.title ?? text(item.title),kind:text(item.kind),teamId:team?.id,roleId:text(item.role),approvedBy:text(item.approvedBy),
+          reportsToPositionId:text(item.reportsTo),recordMetadata:earlyMetadata(item,null),...holder});
+      }
+      // The seat an AI employee was given when it came in, when Early has it in another one.
+      const seated = new Set([...claimed].map(position=>position.hireId).filter(Boolean));
+      org.positions = org.positions.filter(position=>claimed.has(position) || !(position.hireId && seated.has(position.hireId) && (!position.kind || position.kind === 'member')));
+      for (const position of org.positions) if (renamed.has(position.reportsToPositionId)) position.reportsToPositionId = renamed.get(position.reportsToPositionId);
+      withHierarchy(org);
+      data.write(data.orgPath,json(org));
+      for (const hire of allHires()) {
+        const photo = args.photos.find(item=>item.employee === hire.id)?.photo;
+        const own = args.changes.filter(change=>change.employee === hire.id);
+        if (!photo && !own.length && !repository.load(hire.id).revisions.length) continue;
+        const fromEarly = args.employees.find(item=>item.employee === hire.id);
+        // With Early's manager and department: history changes neither, and the head's own record may be newer there.
+        const digests = () => [employeeDigest({...employeeRecord(hire,true),...(fromEarly ? {manager:fromEarly.manager ?? null,department:fromEarly.department ?? null} : {})}),json(documentsOf(hire.id,{summaryField:true,replacesDefaultField:true,workflowFieldsField:true,sourceField:true}).map(({kind,key:name,sha256})=>[kind,name,sha256].join(' ')).sort())];
+        const [employee,documents] = digests();
+        const saved = repository.load(hire.id);
+        let current = saved.revisions;
+        if (photo) {
+          const {profile} = personaView(repository,hire);
+          current = [...current,broughtInRevision(hire.id,{kind:'profile'},profile,{...profile,avatar:{mediaType:photo.mediaType,base64:photo.base64}},{changedAt:photo.savedAt},null)];
+        }
+        const history = savedChanges(own);
+        // A first workflow nobody ever changed was a file from the hire, not a saved change: only so is it known as empty.
+        const isFirst = entry => entry.broughtIn && entry.target.kind === 'playbook' && entry.target.playbookId === 'default';
+        const first = history.some(entry=>entry.target.kind === 'playbook' && entry.target.playbookId === 'default') ? undefined : current.findLast(isFirst);
+        const file = [...data.peoplePath,hire.id,'playbooks','default.md'];
+        /**
+         * The history without the changes to a text that is not here as Early's history has it, such as one Early
+         * refused: each text's changes stay when they lead to what is here. Worked out only when all of it does not.
+         */
+        const partial = () => {
+          const textOf = entry => json(entry.target), leads = new Map();
+          for (const entry of history) if (!leads.has(textOf(entry))) {
+            repository.save(hire.id,{...saved,revisions:[...history.filter(other=>textOf(other) === textOf(entry)),...current]});
+            const now = digests();
+            leads.set(textOf(entry),now[0] === employee && now[1] === documents);
+          }
+          return [...history.filter(entry=>leads.get(textOf(entry))),...current];
+        };
+        const tries = [...(first && !data.isFile(file) ? [{revisions:[...history,...current.filter(entry=>!isFirst(entry))],first}] : []),
+          {revisions:[...history,...current]},{get revisions() { return this.found ??= partial(); }},{revisions:current},{revisions:saved.revisions}];
+        // Only what leaves the AI employee as Early has it: history explains the current version, never changes it.
+        const fits = accepted => tries.some(option=>{
+          if (option.first) {
+            data.write(file,option.first.after.content);
+            hire.initialPlaybookMetadata = {...hire.initialPlaybookMetadata,default:option.first.recordMetadata};
+            if (option.first.after.category) hire.initialPlaybookCategories = {...hire.initialPlaybookCategories,default:option.first.after.category};
+          }
+          repository.save(hire.id,{...saved,revisions:option.revisions});
+          const [nowEmployee,nowDocuments] = digests();
+          if (nowEmployee === accepted && nowDocuments === documents) return true;
+          if (option.first) {
+            data.remove(file);
+            for (const field of ['initialPlaybookMetadata','initialPlaybookCategories']) {
+              if (!hire[field]) continue;
+              delete hire[field].default;
+              if (!Object.keys(hire[field]).length) delete hire[field];
+            }
+          }
+          return false;
+        });
+        if (fromEarly && fits(fromEarly.sha256)) hire.early = {revision:fromEarly.revision,sha256:fromEarly.sha256};
+        else fits(employee);
+      }
+      data.write(data.orgPath,json(org));
+      return {status:'saved'};
+    }
     case 'department-sync-state': {
       requireThat(Object.keys(args).length === 0, 'Department sync state takes no fields');
       /**
@@ -2538,12 +2763,23 @@ function execute(command, args, options, locked = false) {
         const problem = outcomeStorageProblem(locations);
         return problem ? {outcomeStorageUnsendable:problem,...saveDefault} : {outcomeStorage:locations,...saveDefault};
       };
+      /**
+       * `briefHere: true` for a department with a brief in this workspace that sign-in compares with
+       * Early's, listed only then. One that cannot be read counts, so that reading it says why.
+       */
+      const briefState = functionKey => {
+        try {
+          if (departmentStorage(data,company.id,functionKey).root) return {};
+          const brief = onboard('read-context',{scope:'department',functionKey,overview:true},data,company,org);
+          return brief.exists || brief.requiresIndex ? {briefHere:true} : {};
+        } catch { return {briefHere:true}; }
+      };
       return {departments:departments(org).map(({functionKey,name,purpose,teamIds,recordMetadata}) => withUnsendable({functionKey,name,purpose,
         // A department kept only as its team (never edited as a department) has the team's metadata.
         ...authorshipOf(recordMetadata ?? org.teams.find(team=>team.id === teamIds[0])?.recordMetadata),
         sha256:departmentDigest(name,purpose),
         early:departmentEarlyLink((org.departments ?? []).find(item=>item.functionKey === functionKey)) ?? null,
-        ...knowledgeStorageState(functionKey), ...outcomeStorageState(functionKey)},
+        ...briefState(functionKey), ...knowledgeStorageState(functionKey), ...outcomeStorageState(functionKey)},
         departmentProblem({name,purpose})))};
     }
     case 'people-sync-state':
@@ -2555,11 +2791,16 @@ function execute(command, args, options, locked = false) {
       requireThat(args.statusField === undefined || typeof args.statusField === 'boolean','statusField must be true or false');
       const earlies = earlyList(args.employees,'employees');
       // Early's list says whether it keeps New hire and workflow count (a list without them wins over
-      // a stale record); an empty or missing list leaves it to what an earlier list or save showed.
-      const statusField = args.statusField ?? (earlies.length ? earlyKeepsEmployeeStatus(earlies) : org.earlyKeepsEmployeeStatus === true);
-      return {employees:withNameClashes(allHires().filter(hire=>!hire.earlyPending &&
-          !leftUnfinished(hire,earlies.find(item=>item.employee === hire.id && savedInEarly(item))))
-        .map(hire=>employeeRecord(hire,statusField)),earlies)};
+      // a stale record). An empty list says nothing, and every Early keeps them now, so the first save has
+      // them; without a list it is what an earlier list or save showed.
+      const statusField = args.statusField ?? (earlies.length ? earlyKeepsEmployeeStatus(earlies) : args.employees !== undefined || org.earlyKeepsEmployeeStatus === true);
+      const inEarly = new Map(earlies.filter(savedInEarly).map(item=>[item.employee,item]));
+      const waiting = new Map(allHires().map(hire=>[hire.id,hire.earlyPending ? 'documents'
+        : leftUnfinished(hire,inEarly.get(hire.id))]));
+      const heldBack = allHires().filter(hire=>waiting.get(hire.id))
+        .map(hire=>({employee:hire.id,name:effectiveHire(hire).name,waitsFor:waiting.get(hire.id)}));
+      return {employees:withNameClashes(allHires().filter(hire=>!waiting.get(hire.id))
+        .map(hire=>employeeRecord(hire,statusField,inEarly.get(hire.id))),earlies),...(heldBack.length ? {heldBack} : {})};
     }
     case 'mark-person-synced':
       return markSynced('person','person',org.humans,personRecord);
@@ -2573,12 +2814,55 @@ function execute(command, args, options, locked = false) {
         const recorded = [false,true].map(field=>employeeRecord(hire,field));
         return recorded.find(record=>record.sha256 === args.sha256) ?? recorded[0];
       },['statusField']);
-      if (statusField !== undefined && statusField !== (org.earlyKeepsEmployeeStatus === true)) {
-        if (statusField) org.earlyKeepsEmployeeStatus = true;
-        else delete org.earlyKeepsEmployeeStatus;
+      if (statusField !== undefined && recordStatusField(statusField)) {
         editOrg();
         return {...result,changed:true};
       }
+      return result;
+    }
+    case 'mark-team-synced': {
+      const lists = ['people','employees','documents'].filter(name=>args[name] !== undefined);
+      requireThat(lists.length && Object.keys(args).every(name=>lists.includes(name)),
+        'Mark team synced takes only a download token (or people, employees and documents, each exactly as Early listed it)');
+      const result = {};
+      let changed = false;
+      /** Links each record here that is the one Early saved; `recordOf` gives its values as compared, or null to leave it. */
+      const linkMatching = (records,earlies,idOf,recordOf,link) => {
+        const saved = new Map(earlies.filter(savedInEarly).map(item=>[idOf(item),item]));
+        const count = {linked:0,alreadyLinked:0,notLinked:0};
+        for (const record of records) {
+          const compared = recordOf(record,saved);
+          const item = compared && saved.get(compared.id);
+          if (!item || compared.sha256 !== item.sha256) count.notLinked += 1;
+          else if (compared.early?.revision === item.revision && compared.early.sha256 === item.sha256) count.alreadyLinked += 1;
+          else {
+            link(record,{revision:item.revision,sha256:item.sha256});
+            count.linked += 1;
+            changed = true;
+          }
+        }
+        return count;
+      };
+      if (args.people !== undefined) {
+        result.people = linkMatching(org.humans,earlyList(args.people,'people'),item=>item.person,
+          human=>({...personRecord(human),id:human.id}),(human,early)=>{ human.early = early; });
+      }
+      if (args.employees !== undefined) {
+        const earlies = earlyList(args.employees,'employees');
+        const statusField = earlies.length ? earlyKeepsEmployeeStatus(earlies) : org.earlyKeepsEmployeeStatus === true;
+        // The AI employees employee-sync-state lists, compared the same way.
+        result.employees = linkMatching(allHires(),earlies,item=>item.employee,
+          (hire,saved)=>hire.earlyPending || leftUnfinished(hire,saved.get(hire.id)) ? null : {...employeeRecord(hire,statusField),id:hire.id},
+          (hire,early)=>{ hire.early = early; });
+        changed = recordStatusField(statusField) || changed;
+      }
+      if (args.documents !== undefined) {
+        const earlies = earlyList(args.documents,'documents');
+        const idOf = item => JSON.stringify([item.employee,item.kind,item.key ?? '']);
+        result.documents = linkMatching(documentsOf(undefined,earlyDocumentFieldForms(earlies)),earlies,idOf,
+          document=>stillComing(document.employee) ? null : {...document,id:idOf(document)},(document,early)=>{ linkDocument(document,early); });
+      }
+      if (changed) editOrg();
       return result;
     }
     case 'employee-document-sync-state': {
@@ -3122,14 +3406,13 @@ function execute(command, args, options, locked = false) {
         ? (headHire ? 'Build, hire and train my team' : 'Train me on my first task at ' + company.name)
         : text(args.onboardingTitle, 'Onboarding workflow title');
       requireThat(!/[\r\n]/.test(onboardingTitle) && onboardingTitle.length <= 120, 'Use a short, single-line onboarding workflow title');
-      const method = leader ? buildYourTeam(rootSeat ? null : team.name) : '# ' + onboardingTitle + '\n\n' +
-        (headHire ? 'Use company and department goals, responsibilities, knowledge and existing team coverage to identify role gaps and priorities. Recommend talent-pool roles first; propose a custom role when none fits. Build and maintain a team hiring and training plan as the department learns.\n' :
-          'Role: ' + role.title + '\n\n' + hire.responsibilities + '\n\nLearn the company inputs, working conventions, expected result and quality checks for the first repeatable task. Retain reusable company instructions as the method develops.\n');
+      const starter = onboardingStarter({title:onboardingTitle,lead:headHire,roleTitle:role.title,responsibilities:hire.responsibilities});
+      const method = leader ? buildYourTeam(rootSeat ? null : team.name) : starter.content;
       if (firstJob) workflowTypes[firstJob] = {workflowType:'company',onboarding:true,provenance:workflowTypes[firstJob].provenance};
       else {
         playbooks[onboardingId] = method;
         playbookSummaries[onboardingId] = leader ? 'Get real work done first, then grow the team around it.'
-          : headHire ? 'Build and train the team around company and department goals.' : 'Learn through a first real task and save the company method.';
+          : starter.summary;
         workflowTypes[onboardingId] = leader
           ? {workflowType:'company',provenance:{kind:'generated',roleId:role.id,workflowId:onboardingId,version:'2'}}
           : {workflowType:'company',onboarding:true,provenance:{kind:'generated',roleId:role.id,workflowId:onboardingId,version:'1'}};
@@ -3242,7 +3525,8 @@ function execute(command, args, options, locked = false) {
       const task=loadTask();
       const before=JSON.stringify(task.sessions || []);
       const session=attachTaskSession(task,args.session);
-      if(JSON.stringify(task.sessions)!==before)editTask(task);
+      // Chats stay on this computer, so in a copy of a company kept in Early the task itself does not change.
+      if(JSON.stringify(task.sessions)!==before) { if(keptInEarly(company)) data.write(taskPath(task.id),json(task)); else editTask(task); }
       return {taskId:task.id,session};
     }
     case 'start-task': {
@@ -3595,13 +3879,15 @@ function execute(command, args, options, locked = false) {
       const entry=findOutput(data,args.outputId);
       requireThat(typeof args.visible==='boolean' && args.revisionId && entry.record.currentApprovedRevisionId===args.revisionId,'Choose the current approved revision');
       requireThat(!args.visible || !isWorkingOutput(entry.record, entry.dir[2]),'Not an eligible outcome');
-      const {approval}=checkedRevision(data,entry,args.revisionId,{metadataOnly:Boolean(entry.record.storageId),verifyFiles:false});
+      const {approval}=checkedRevision(data,entry,args.revisionId,{metadataOnly:Boolean(entry.record.storageId) || keptInEarly(company),verifyFiles:false});
       requireThat(approval,'Not an approved deliverable');
       // An explicit visibility change also repairs an invalid file.
       const file = visibilityFile(data,entry.dir);
       const previous = file?.invalid ? null : file?.saved ?? null;
-      const visibility = previous?.visible === args.visible ? previous :
-        stampRecord({visible:args.visible},previous);
+      // In a company kept in Early, a choice from the dashboard's buttons gets the time it was made, so the latest one wins.
+      const chosen = previous?.visible === args.visible;
+      const visibility = chosen && (file.changedAt || !keptInEarly(company)) ? previous :
+        stampRecord({visible:args.visible},previous,chosen ? choiceTime(data,entry.dir).toISOString() : undefined);
       if (visibility !== previous) data.write([...entry.dir,VISIBILITY_FILE],json(visibility));
       // The record carries it too, so output sync tells Early; the file stays in step for the
       // dashboard's buttons and earlier plugin versions.
@@ -3770,6 +4056,206 @@ async function uploadOutputs(args, values) {
   return {results,remaining:plan.remaining.map(record=>({outputId:record.output,baseRevision:record.baseRevision}))};
 }
 
+/** This folder's move to Early, as this computer remembers it: {file, state, company, workspace}. */
+function migrationOf(values) {
+  execute('workspace',{},values); // the workspace and company pin are checked first
+  const {data,company} = openWorkspace(values.workspace);
+  requireThat(company.id === values['company-id'],'Pass the confirmed --company-id for this workspace');
+  const config = process.env.EARLY_TEAMS_CONFIG || path.join(os.homedir(), '.config', 'early-teams', 'config.json');
+  const file = migrationFile(config,data.root,company.id);
+  return {file,state:readMigration(file),company,workspace:data.root};
+}
+
+/** Prepares or continues moving this company to Early; see startMigration. */
+function migrateStart(args, values) {
+  requireThat(Object.keys(args).every(name=>['asNew','separate','account','approved'].includes(name)),'Migrate start takes asNew, separate, account and approved');
+  requireThat(args.account === undefined || (typeof args.account === 'string' && args.account.trim()),'account must be the signed-in email');
+  requireThat(!args.approved || args.account,'Pass the account that approved the move');
+  for (const field of ['asNew','separate','approved']) requireThat(args[field] === undefined || typeof args[field] === 'boolean',field+' must be true or false');
+  const move = migrationOf(values);
+  requireThat(!move.company.openedFromEarly,move.company.name+' is already in Early');
+  return startMigration({...move,...args,createdAt:authorshipOf(move.company.recordMetadata).createdAt,
+    timeZone:normalizeWorkspaceTimeZone(move.company.timeZone),pluginVersion:pluginVersion()});
+}
+
+/** Sends one request of a move with this computer's one-hour access; `state` holds the key it needs. */
+const migrationPost = (state,token,ended = 'Early\'s access for this move has ended. What was sent is saved: run migrate-start and its call again, then continue') => {
+  requireThat(typeof token === 'string' && /^[\x21-\x7e]{16,}$/.test(token),'Pass the access token from start_migration');
+  requireThat(state.key,'Prepare the move with migrate-start first');
+  const {mcpUrl} = backendConnection(new URL('../', import.meta.url));
+  const endpoints = {download:DOWNLOAD_PATH,records:RECORDS_PATH};
+  // Reading or writing a large company takes a while between requests, and Early closes an idle connection.
+  return async (endpoint,body,what) => {
+    try { return await postWithToken(earlyUrl(mcpUrl,endpoints[endpoint]),token,body,what,undefined,{[KEY_HEADER]:state.key,connection:'close'}); }
+    catch (error) {
+      if (error.status !== 401) throw error;
+      throw Object.assign(new Error(ended),{status:401});
+    }
+  };
+};
+
+/** Brings this computer's private copy of a moved company in step with Early; see refreshCompany. */
+async function refreshFromEarly(args, values) {
+  requireThat(worksDirectly(),'Refreshing from Early is not in use yet');
+  requireThat(Object.keys(args).every(name=>['token','keep','accept'].includes(name)),'Refresh from Early takes token, keep and accept');
+  requireThat(args.keep === undefined || ['early','folder'].includes(args.keep),'keep must be early or folder');
+  requireThat(args.accept === undefined || typeof args.accept === 'boolean','accept must be true or false');
+  execute('workspace',{},values); // the workspace and company pin are checked first
+  const {company} = openWorkspace(values.workspace);
+  requireThat(company.id === values['company-id'],'Pass the confirmed --company-id for this workspace');
+  requireThat(keptInEarly(company),company.name+' is kept in this folder, not in Early, so there is nothing to refresh');
+  const copy = earlyCopy(values);
+  if (args.token === undefined) return copy.access();
+  const post = copy.postWith(args.token);
+  const unsent = await copy.sendUnsent(post,args);
+  if (unsent) return unsent;
+  let updated = 0;
+  const refresh = async () => { const result = await copy.refresh(post); updated += result.updated; return result; };
+  const earlier = await finishSaves({...copy,post,refresh,pluginVersion:pluginVersion()});
+  const result = await refresh(), listing = [];
+  // What the user hid or added back with the dashboard's buttons since the last refresh.
+  for (const {name,replaced,...choice} of dashboardChoices(openWorkspace(values.workspace).data,unfinishedChoices(copy.state().pending))) {
+    if (replaced) { listing.push({name,visible:choice.visible,status:'replaced'}); continue; }
+    // The next one would only wait for the same answer first; it is still here for the next refresh.
+    if ([...earlier,...listing].some(({status})=>status === 'unknown')) { listing.push({name,visible:choice.visible,status:'not-saved',reason:'Early did not answer; it is tried again next time'}); continue; }
+    try { await saveInEarly('set-outcome-visibility',choice,values,args.token); listing.push({name,visible:choice.visible,status:'saved'}); }
+    catch (error) {
+      if (error.status === 401) throw error;
+      if (error.unknown) { listing.push({name,visible:choice.visible,status:'unknown'}); continue; }
+      listing.push({name,visible:choice.visible,status:'not-saved',reason:error.message});
+    }
+  }
+  return {...result,updated,...(listing.length ? {listing} : {}),...(updated || listing.length || earlier.some(({status})=>status === 'saved') ? {status:'refreshed'} : {}),...(earlier.length ? {earlier} : {})};
+}
+
+/** The private copy of a company kept in Early: its access, its refresh and what this computer knows of it. */
+function earlyCopy(values) {
+  const {data,company} = openWorkspace(values.workspace);
+  const config = process.env.EARLY_TEAMS_CONFIG || path.join(os.homedir(), '.config', 'early-teams', 'config.json');
+  const file = copyFile(config,data.root,company.id), state = ()=>readMigration(file), remember = next=>saveMigration(file,next);
+  const current = () => { const now = openWorkspace(values.workspace); return {state:state(),company:now.company,org:now.data.load(now.data.orgPath)}; };
+  return {file,state,remember,
+    access:()=>refreshAccess({state:state(),companyId:company.earlyCompanyId,pluginVersion:pluginVersion(),remember}),
+    postWith:token=>migrationPost(state(),token,'Early\'s access has ended. Run the same command without a token, make its call again and then run it with the new one'),
+    sendUnsent:(post,{keep,accept} = {})=>sendUnsent({state:state(),company,keep,accept,post,remember,pluginVersion:pluginVersion(),run:(name,input)=>execute(name,input,values)}),
+    refresh:post=>refreshCompany({file,current,workspace:data.root,config,post,remember,
+      run:(name,input)=>execute(name,input,values),runIn:(folder,companyId)=>(name,input)=>execute(name,input,{...values,workspace:folder,'company-id':companyId})})};
+}
+
+/** Where Early says a department of a company kept there keeps its files, as this computer last saw it. */
+const storageInEarly = (config, data, company, functionKey) => keptInEarly(company) ? readMigration(copyFile(config,data.root,company.id)).departments?.[functionKey] : undefined;
+
+/** Whether this is the approved version of a deliverable. */
+function approvedAlready(data, args) {
+  const entry = typeof args.outputId === 'string' ? outputEntries(data,args.outputId)[0] : undefined;
+  return Boolean(entry) && entry.record.currentApprovedRevisionId === args.revisionId && !isWorkingOutput(entry.record,entry.dir[2]);
+}
+
+/** What only the sync uses: it would write here what Early did not accept (as link-owner does), or send Early what a refresh brings anyway. */
+const syncOnly = command => /^(?:save-)?import-|^department-import$|^mark-.+-(?:synced|uploaded)$|^upload-|^(?:download|bookkeeping-gaps|team-from-early|link-owner)$/.test(command);
+function refuseSync(command, values) {
+  if (!worksDirectly() || !values.workspace || !syncOnly(command)) return;
+  const {company} = openWorkspace(values.workspace);
+  requireThat(!keptInEarly(company),company.name+' is kept in Early, so '+command+' is not used for it. refresh-from-early brings in what changed there, and each change is saved in Early by its own command');
+}
+
+/** Whether this operation changes a company kept in Early, so that Early has to accept it before it is saved here. */
+function savesInEarly(command, args, values) {
+  if (!worksDirectly() || !values.workspace || !DIRECT_OPERATIONS.has(command)) return false;
+  if ((personaOperations.has(command) && personaReadOnly(args)) || departmentPreview(command,args)) return false;
+  const {data,company} = openWorkspace(values.workspace);
+  // Approving the approved version again only places its files here again.
+  return keptInEarly(company) && !(command === 'approve-output' && approvedAlready(data,args));
+}
+
+/** What a command replaces as a whole without a preview, as the company here has it: {name, value, now}; see saveDirectly. */
+function replacedBy(command, args, values) {
+  const {data,company} = openWorkspace(values.workspace);
+  if (command === 'rename-company') return {name:'The company\'s name',value:company.name,now:'"' + company.name + '"'};
+  if (command === 'configure-meeting-workflow') {
+    const {configured,mode,categories} = readMeetingWorkflow(data);
+    return {name:'The meeting workflow',value:configured ? {mode,categories:categories.map(({id,label,functionKey})=>[id,label,functionKey ?? null])} : null,
+      now:configured ? 'mode ' + mode + ', ' + (categories.length ? 'categories ' + categories.map(({label})=>'"' + label + '"').join(', ') : 'no categories') : 'not set up'};
+  }
+  if (command !== 'save-outcome-summary') return undefined;
+  const saved = data.read(taskPath(args.taskId),true);
+  if (saved === undefined) return undefined;
+  const {title,outcome,outcomeUrls} = JSON.parse(saved);
+  if (!outcome?.approvedAt) return {name:'The outcome summary of "' + title + '"',value:undefined,now:'none'};
+  // The deliverable beside it, and how it is listed, stay when the summary is replaced.
+  const {tldr,summary,files,categoryKey,approvedBy,approvedAt} = outcome;
+  const approver = data.load(data.orgPath).humans.find(person=>person.id === approvedBy)?.name;
+  return {name:'The outcome summary of "' + title + '"',value:[tldr,summary,files ?? [],categoryKey ?? null,outcomeUrls ?? [],approvedBy,approvedAt],
+    now:'"' + tldr + '"' + (approver ? ', approved by ' + approver : '')};
+}
+
+/** Runs one operation and saves what it changed in Early first; see saveDirectly. `token` is the company access. */
+async function saveInEarly(command, args, values, token) {
+  execute('workspace',{},values); // the workspace and company pin are checked first
+  requireThat(openWorkspace(values.workspace).company.id === values['company-id'],'Pass the confirmed --company-id for this workspace');
+  const copy = earlyCopy(values);
+  if (token === undefined) return copy.access();
+  const post = copy.postWith(token);
+  requireThat(!await copy.sendUnsent(post),'This computer has changes from before that Early does not have yet, so nothing was saved. Run refresh-from-early first: it shows them');
+  return saveDirectly({file:copy.file,operation:operationName(command,args),post,state:copy.state,remember:copy.remember,pluginVersion:pluginVersion(),
+    ...(command === 'department-storage' ? {chosen:{functionKey:args.functionKey,root:args.root}} : {}),
+    ...(command === 'save-context' && args.scope === 'department' ? {brief:args.functionKey} : {}),
+    attempt:()=>execute(command,args,values),refresh:()=>copy.refresh(post),replaced:()=>replacedBy(command,args,values),
+    read:()=>({...execute('migrate-records',{},values),company:openWorkspace(values.workspace).company}),
+    rowsNow:async()=>(await downloadLists(post,['manifest'])).get('manifest')});
+}
+
+/** Opens the moved company from Early in a private folder; see openCompany. */
+async function migrateOpen(args, values) {
+  requireThat(Object.keys(args).every(name=>['token','companyId','path','accept'].includes(name)),'Migrate open takes token, companyId, path and accept');
+  requireThat(args.accept === undefined || typeof args.accept === 'boolean','accept must be true or false');
+  const {file,state,company,workspace} = migrationOf(values);
+  const post = migrationPost(state,args.token);
+  const {data} = openWorkspace(workspace);
+  const config = process.env.EARLY_TEAMS_CONFIG || path.join(os.homedir(), '.config', 'early-teams', 'config.json');
+  const opened = await openCompany({state,companyId:key(args.companyId,'companyId'),folder:args.path,from:workspace,local:company,org:data.load(data.orgPath),accept:args.accept === true,
+    config,post,remember:next=>saveMigration(file,next),
+    runIn:(folder,companyId)=>(name,input)=>execute(name,input,{...values,workspace:folder,'company-id':companyId})});
+  if (worksDirectly() && opened.status === 'opened') {
+    // It holds only what just came from Early, so the first refresh has nothing of its own to send.
+    const copy = copyFile(config,opened.workspace,opened.company.id);
+    saveMigration(copy,{version:1,...readMigration(copy),etags:{}});
+  }
+  return opened;
+}
+
+/** Opens a company that is kept in Early on a computer that does not have it; see openFromEarly in migrate-open.mjs. */
+async function openHere(args, values) {
+  requireThat(Object.keys(args).every(name=>['token','companyId','account','owner','path','language'].includes(name)),'Open from Early takes companyId, account, owner, path, language and token');
+  const companyId = key(args.companyId,'companyId');
+  requireThat(args.account === undefined || (typeof args.account === 'string' && args.account.trim()),'account must be the signed-in email');
+  const owner = args.owner === undefined ? undefined : key(args.owner,'owner');
+  requireThat(args.language === undefined || args.language === 'he','language must be he when given');
+  const config = process.env.EARLY_TEAMS_CONFIG || path.join(os.homedir(), '.config', 'early-teams', 'config.json');
+  const here = alreadyOpen(config,companyId);
+  if (here) return here;
+  const file = migrationFile(config,'open-from-early',companyId), state = readMigration(file);
+  if (args.token === undefined) return refreshAccess({state,companyId,pluginVersion:pluginVersion(),remember:next=>saveMigration(file,next)});
+  const opened = await openFromEarly({companyId,folder:args.path,account:args.account,ownerId:owner,config,
+    timeZone:normalizeWorkspaceTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? 'UTC',
+    post:migrationPost(state,args.token,'Early\'s access has ended. Run the same command without a token, make its call and then run it with the new one'),
+    forget:()=>fs.rmSync(file,{force:true}),
+    // The access goes on for the copy, which holds only what just came from Early: its first refresh has nothing of its own to send.
+    prepared:(workspace,id)=>worksDirectly() && saveMigration(copyFile(config,workspace,id),{version:1,key:state.key,etags:{}}),
+    runIn:(folder,id)=>(name,input)=>execute(name,input,{...values,workspace:folder,'company-id':id})});
+  return opened.status === 'opened' ? {...eligibleWelcome(true,args.language),...opened,...onboardingHandoff(opened.company.id,'existing-company','company-orientation')} : opened;
+}
+
+/** Sends this company's records to Early with its one-hour access and checks them; see uploadCompany. */
+async function migrateUpload(args, values) {
+  requireThat(Object.keys(args).every(name=>['token','companyId','keep'].includes(name)),'Migrate upload takes token, companyId and keep');
+  requireThat(args.keep === undefined || ['early','folder'].includes(args.keep),'keep must be early or folder');
+  const {file,state} = migrationOf(values);
+  const post = migrationPost(state,args.token), companyId = key(args.companyId,'companyId');
+  return uploadCompany({state,companyId,keep:args.keep,pluginVersion:pluginVersion(),
+    read:employees=>execute('migrate-records',{employees},values),remember:next=>saveMigration(file,next),post});
+}
+
 /** One brief named in upload-briefs: {ref: {scope, functionKey?}, baseRevision, sha256}. */
 function briefUploadItem(item) {
   requireThat(item && typeof item === 'object' && !Array.isArray(item) &&
@@ -3895,6 +4381,92 @@ function earlyList(value, field) {
   const list = Array.isArray(value) ? value : value?.[field];
   requireThat(Array.isArray(list),'Pass '+field+' as Early listed them');
   return list.filter(item => item && typeof item === 'object');
+}
+
+/** The document fields Early keeps, as its document list shows; with none listed (a new company), all of them. */
+const earlyDocumentFieldForms = documents => documents.length ? {summaryField:earlyKeepsSummaries(documents),
+  replacesDefaultField:earlyKeepsReplacedDefaults(documents),workflowFieldsField:earlyKeepsWorkflowFields(documents),
+  sourceField:earlyKeepsWorkflowSource(documents)}
+  : {summaryField:true,replacesDefaultField:true,workflowFieldsField:true,sourceField:true};
+
+/**
+ * What sign-in has to do for people, AI employees and their documents: this workspace compared with
+ * Early's lists, so no list has to be compared in a conversation. Reads only. For each record the
+ * first rule that fits: Early would refuse it; it matches Early (toMark when that is not recorded
+ * yet); only fields Early did not keep before are added; it changed here, so it is sent. One only
+ * Early changed, or only Early has, is left to team-from-early. With `accountEmail`, also says who
+ * the signed-in account is in Early and which people here have no account there.
+ */
+function compareWithEarly(args, values) {
+  const inputs = ['people','employees','documents'];
+  requireThat(Object.keys(args).every(name=>[...inputs,'accountEmail'].includes(name)) && inputs.some(name=>args[name] !== undefined),
+    'Compare with Early takes only a download token (or people, employees and documents, each exactly as Early listed it) and accountEmail');
+  requireThat(args.accountEmail === undefined || (typeof args.accountEmail === 'string' && args.accountEmail.trim() && args.people !== undefined),
+    'accountEmail is the signed-in email from whoami, and needs Early\'s people');
+  const run = (command, input = {}) => execute(command,input,values);
+  const early = Object.fromEntries(inputs.map(name=>[name,earlyList(args[name],name)]));
+  const locals = {people:run('people-sync-state').people,
+    employees:run('employee-sync-state',args.employees === undefined ? {} : {employees:args.employees}).employees};
+  const names = new Map([...early.people,...locals.people].map(item=>[item.person,item.name])
+    .concat([...early.employees,...locals.employees].map(item=>[item.employee,item.name])));
+  /** Who made Early's version and when: its latest change as recorded, else the account that saved it. */
+  const versionOf = item => ({by:(item.updatedBy && names.get(item.updatedBy)) || item.savedBy?.name || null,on:item.changedAt ?? item.savedAt ?? null});
+  let toMark = 0;
+  /** Sorts the local records by the first rule that fits; `movesFields` says when only new fields are added. */
+  const sort = (records, earlies, idOf, movesFields) => {
+    const byId = new Map(earlies.map(item=>[idOf(item),item]));
+    const sorted = {unchanged:0,send:[],unsendable:[]};
+    for (const local of records) {
+      const item = byId.get(idOf(local));
+      const linked = local.early;
+      if (local.unsendable) { sorted.unsendable.push(local); continue; }
+      if (item && item.sha256 === local.sha256) {
+        if (linked?.revision !== item.revision || linked.sha256 !== item.sha256) toMark += 1;
+        sorted.unchanged += 1;
+        continue;
+      }
+      const about = {baseRevision:item?.revision ?? 0,...(item ? {} : {new:true})};
+      if (item && local.legacySha256 && item.sha256 === local.legacySha256 && movesFields(linked,item)) {
+        sorted.send.push({local,about:{...about,fieldsOnly:true}});
+      } else if (item && (local.starter || linked?.sha256 === local.sha256)) {
+        sorted.unchanged += 1;
+      } else {
+        sorted.send.push({local,about:{...about,...(item && item.revision !== linked?.revision ? {replaces:versionOf(item)} : {})}});
+      }
+    }
+    return sorted;
+  };
+  const records = kind => {
+    const idOf = item => kind === 'people' ? item.person : item.employee;
+    const {unchanged,send,unsendable} = sort(locals[kind],early[kind],idOf,(linked,item)=>linked?.sha256 === item.sha256);
+    return {unchanged,send:send.map(({local,about:{baseRevision,...about}})=>{
+      const {sha256:_sha256,legacySha256:_legacy,early:_early,unsendable:_unsendable,...record} = local;
+      return {name:local.name,...about,record:{...record,baseRevision}};
+    }),unsendable:unsendable.map(local=>({name:local.name,message:local.unsendable}))};
+  };
+  const result = {};
+  if (args.people !== undefined) result.people = records('people');
+  if (args.employees !== undefined) result.employees = records('employees');
+  if (args.documents !== undefined) {
+    const documentFields = earlyDocumentFieldForms(early.documents);
+    const {unchanged,send,unsendable} = sort(run('employee-document-sync-state',documentFields).documents,early.documents,
+      item=>JSON.stringify([item.employee,item.kind,item.key ?? '']),(linked,item)=>!linked || linked.sha256 === item.sha256);
+    const byEmployee = new Map();
+    for (const {local:{employee,kind,key,title},about} of send) {
+      if (!byEmployee.has(employee)) byEmployee.set(employee,{employee,name:names.get(employee) ?? null,documents:[]});
+      byEmployee.get(employee).documents.push({kind,key,title:title ?? null,...about});
+    }
+    Object.assign(result,{documents:{unchanged,send:[...byEmployee.values()],unsendable:unsendable.map(({employee,kind,key,title,unsendable:message})=>
+      ({employee,name:names.get(employee) ?? null,kind,key,title:title ?? null,message}))},documentFields});
+  }
+  if (args.accountEmail !== undefined) {
+    const emailOf = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
+    const linked = early.people.find(item=>emailOf(item.account?.email) === emailOf(args.accountEmail));
+    const withAccount = new Set(early.people.filter(item=>item.account).map(item=>item.person));
+    result.account = {person:linked ? {person:linked.person,name:linked.name} : null,
+      peopleWithoutAccount:locals.people.filter(item=>!withAccount.has(item.person)).map(({person,name,title,department})=>({person,name,title,department}))};
+  }
+  return {toMark,...result};
 }
 
 /**
@@ -4223,6 +4795,8 @@ const staffOperations = new Map();
 export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFileSync(0, 'utf8')) {
   const savesBefore = saveCount();
   const fail = error => {
+    // The preview only reads, so this is never a blocked save.
+    if (blockedFolder(error) && argv.includes('migrate-preview')) error = new Error('This session has no permission to read '+error.path);
     const folder = blockedFolder(error);
     if (folder) {
       // saved:false means nothing was written, so the same command can safely run again with permission.
@@ -4230,10 +4804,10 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
       process.stderr.write('TeamEarly [WRITE_BLOCKED]: ' + folder + '\n');
       return 1;
     }
-    if (error instanceof PersonaConfigError || error.code === 'WORKSPACE_LOCKED' || error.code === 'SIGN_IN_REQUIRED') {
+    if (error instanceof PersonaConfigError || ['WORKSPACE_LOCKED','SIGN_IN_REQUIRED','COMPANY_MOVED'].includes(error.code)) {
       process.stdout.write(json({error:{code:error.code,message:error.message}}));
     }
-    process.stderr.write('TeamEarly' + (['WORKSPACE_LOCKED','SIGN_IN_REQUIRED'].includes(error.code) ? ' [' + error.code + ']' : '') + ': ' + error.message + '\n');
+    process.stderr.write('TeamEarly' + (['WORKSPACE_LOCKED','SIGN_IN_REQUIRED','COMPANY_MOVED'].includes(error.code) ? ' [' + error.code + ']' : '') + ': ' + error.message + '\n');
     return 1;
   };
   try {
@@ -4283,6 +4857,7 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
       requireThat(payload && typeof payload === 'object' && !Array.isArray(payload), 'Expected a JSON object');
       // teamearly: company work waits until the utility has confirmed the Early sign-in itself.
       requireSignIn(requestedCommand, new URL('../', import.meta.url));
+      refuseSync(requestedCommand, values);
       // With a download token in place of Early's lists, the utility downloads them itself first.
       if (wantsTeamLists(requestedCommand, payload)) {
         const {mcpUrl} = backendConnection(new URL('../', import.meta.url));
@@ -4297,16 +4872,28 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
   }
 
   /** Runs one operation with its parsed payload; a number, or a Promise of one for Early calls. */
-  function dispatch(requestedCommand, payload, values) {
+  function dispatch(requestedCommand, given, values) {
+      // The access to a company kept in Early travels beside an operation's own fields.
+      const { earlyAccess, ...payload } = given;
       const { command, args } = resolveInvocation(requestedCommand, payload, values.confirm);
       const staff = staffOperations.get(command);
       requireThat(readOnly.has(command) || personaOperations.has(command) || departmentPreview(command,args) || staff?.preview(args) || command === 'create-company' || values.confirm,
         syncRecord(command) ? SYNC_RECORD_CONFIRM : 'Preview the change and get human approval before passing --confirm');
-      const result = command === 'upload-employee-documents' ? uploadEmployeeDocuments(args, values)
+      refuseSync(command, values);
+      const direct = savesInEarly(command, args, values);
+      requireThat(direct || earlyAccess === undefined || (values.workspace && keptInEarly(openWorkspace(values.workspace).company)), 'earlyAccess is only for a change to a company kept in Early');
+      const result = direct ? saveInEarly(command, args, values, earlyAccess)
+        : command === 'upload-employee-documents' ? uploadEmployeeDocuments(args, values)
         : command === 'upload-tasks' ? uploadTasks(args, values)
         : command === 'upload-outputs' ? uploadOutputs(args, values)
         : command === 'upload-briefs' ? uploadBriefs(args, values)
+        : command === 'migrate-start' ? migrateStart(args, values)
+        : command === 'migrate-upload' ? migrateUpload(args, values)
+        : command === 'migrate-open' ? migrateOpen(args, values)
+        : command === 'refresh-from-early' ? refreshFromEarly(args, values)
+        : command === 'open-from-early' ? openHere(args, values)
         : command === 'bookkeeping-gaps' ? bookkeepingGaps(args, values)
+        : command === 'compare-with-early' ? compareWithEarly(args, values)
         : command === 'download' ? download(args, values)
         : command === 'talent-pool-roles' ? talentPoolRoles(args, values)
         : command === 'talent-pool-workflow' ? talentPoolWorkflow(args, values)
@@ -4317,10 +4904,11 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
         : staff ? staff.run(args, values) : execute(command, args, values);
       const finish = result => {
         const reviewed = personaOperations.has(command) || departmentMetadata.has(command) || command==='save-workspace-timezone';
-        if ((refreshAfter.has(command) && result.status !== 'preview') || (reviewed && result.status === 'saved') || (command==='company' && args.action==='add' && result.status==='saved')) {
+        // Only a company that was just opened: the old folder is never written.
+        if (result.status !== 'needs-access' && ((refreshAfter.has(command) && result.status !== 'preview' && (!['migrate-open','open-from-early'].includes(command) || result.status === 'opened')) || (command === 'refresh-from-early' && result.status === 'refreshed') || (reviewed && result.status === 'saved') || (command==='company' && args.action==='add' && result.status==='saved'))) {
           try {
             const { data, company } = openWorkspace(result.workspace ?? values.workspace);
-            requireThat(company.id === ((command === 'create-company' || command === 'company') ? result.company.id : values['company-id']),
+            requireThat(company.id === (['create-company','company','migrate-open','open-from-early'].includes(command) ? result.company.id : values['company-id']),
               'Company ID changed before dashboard refresh');
             const own = result.outcomes;
             Object.assign(result,refreshDashboard(data, company, [], false, true));

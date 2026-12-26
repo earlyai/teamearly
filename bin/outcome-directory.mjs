@@ -82,6 +82,21 @@ export function outcomeDirectory(outcomes, {schedule = () => undefined} = {}) {
   })}));
 }
 
+export const GROUP_COLORS = 8;
+/**
+ * One color number per folder group of a department, in the order the groups first got an outcome,
+ * so a new group or version never recolors the others. Past eight groups the colors repeat.
+ */
+export function groupColors(rows) {
+  const first = new Map();
+  for (const {category, runs} of rows) for (const item of runs) {
+    const created = String(item.recordMetadata?.createdAt ?? item.approval?.decidedAt ?? '');
+    if (!first.has(category) || created < first.get(category)) first.set(category, created);
+  }
+  return new Map([...first].sort(([a,x],[b,y]) => x.localeCompare(y) || a.localeCompare(b))
+    .map(([category], i) => [category, i % GROUP_COLORS + 1]));
+}
+
 const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 /** "4 outcomes", or "2 outcomes · 1 series · 5 runs" when a series is listed. */
 export function sectionCount(rows) {
@@ -94,9 +109,10 @@ export function sectionCount(rows) {
 
 /**
  * Renders the directory. `label` turns a key into display text, `link` returns the href
- * attribute string for an outcome, `taskTitle` gives the producing task's title.
+ * attribute string for an outcome, `taskTitle` gives the producing task's title and `summary`
+ * its approved one-line outcome summary, when that summary is about this version.
  */
-export function renderOutcomeDirectory(outcomes, {label, link, taskTitle = () => '', schedule, approver = () => undefined, timeZone = 'UTC'} = {}) {
+export function renderOutcomeDirectory(outcomes, {label, link, taskTitle = () => '', summary = () => '', schedule, approver = () => undefined, timeZone = 'UTC'} = {}) {
   const directory = outcomeDirectory(outcomes, {schedule});
   const visible = item => item.visible !== false;
   const calendar = new Intl.DateTimeFormat('en-GB', {
@@ -136,21 +152,33 @@ export function renderOutcomeDirectory(outcomes, {label, link, taskTitle = () =>
     return text.replace(/^./, c => c.toUpperCase());
   };
   const format = item => item.asset?.at(-1).toLowerCase().endsWith('.html') ? 'HTML' : item.pdf ? 'PDF' : '';
-  const meta = (item, row) => {
+  const meta = item => {
     const {version, date} = versionLabel(item.revision.id, item.approval?.decidedAt);
-    const approval = row ? cardApprovalTime(row) : date ?
+    const approval = date ?
       '<time datetime="' + date.datetime + '">' + escape(date.label) + '</time>' : '';
     return (version ? '<span class="ver">' + escape(version) + '</span>' + (approval ? ' · ' : '') : '') + approval;
   };
-  const approvalAvatar = item => {
-    const {name, badge} = approver(item.approval?.approverId) ?? {};
-    if (!name || !badge) return '';
-    return '<span class="outcome-approver" tabindex="0" aria-label="Approved by '+escape(name)+'">'+badge+
-      '<span class="approver-tooltip" aria-hidden="true">'+escape(name)+'</span></span> ';
+  const colors = new Map(directory.map(({fn, rows}) => [fn, groupColors(rows)]));
+  const groupPill = (fn, group) => '<bdi class="outcome-group" data-color="' + colors.get(fn).get(group) + '">' +
+    escape(outcomeGroupLabel(group)) + '</bdi>';
+  // The card itself: its folder group and date. The group shows only outside its own heading.
+  const cardLine = (fn, row) => {
+    const date = displayDate(row.approvedAt), saved = approvals.get(row);
+    return '<div class="outcome-meta">' + groupPill(fn, row.category) +
+      (date ? '<time datetime="' + (saved?.dayKey ?? date.datetime) + '">' + escape(saved?.label ?? date.label) + '</time>' : '') + '</div>';
   };
-  const tags = (row, item) =>
-    (format(item) ? '<span class="tag">' + format(item) + '</span>' : '');
-  const searchText = (fn, row) => [fn.replaceAll('-',' '), outcomeGroupLabel(row.category),
+  // Everything else, shown after a second on the card or at once on keyboard focus.
+  const details = (row, item, id) => {
+    const {version} = versionLabel(item.revision.id), {name, badge} = approver(item.approval?.approverId) ?? {};
+    const text = summary(item), approval = cardApprovalTime(row);
+    const facts = [version && '<span class="ver">' + escape(version) + '</span>', format(item),
+      row.kind === 'series' && escape(row.cadence) + ' · ' + plural(row.runs.length,'run')].filter(Boolean).join(' · ');
+    return '<div class="outcome-details" role="tooltip" id="' + id + '"><strong dir="auto">' + escape(item.title) + '</strong>' +
+      (text && text !== item.title ? '<p dir="auto">' + escape(text) + '</p>' : '') + (facts ? '<div>' + facts + '</div>' : '') +
+      (approval || name ? '<div class="outcome-approval">' + (badge ?? '') + '<span>Approved' + (name ? ' by ' + escape(name) : '') +
+        (approval ? ' · ' + approval : '') + '</span></div>' : '') + '</div>';
+  };
+  const searchText = (fn, row) => [fn.replaceAll('-',' '), ...new Set([row.category.replace(/[-_]+/g,' ').replaceAll('/',' / '), outcomeGroupLabel(row.category).toLowerCase()]),
     ...row.runs.flatMap(r => [r.title, taskTitle(r)])].join(' ').toLowerCase();
   const controls = (ids, title) => '<button type="button" class="outcome-remove" data-list-output="' + escape(ids) +
     '" data-show="false" title="Remove from Outcomes" aria-label="Remove ' + escape(title) + ' from Outcomes">&minus;</button>' +
@@ -163,29 +191,27 @@ export function renderOutcomeDirectory(outcomes, {label, link, taskTitle = () =>
     : '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>')+'</span>';
   const pin = title => '<button type="button" class="outcome-pin" aria-pressed="false" aria-label="Pin '+escape(title)+'" title="Pin '+escape(title)+'">'+
     icon('<path d="M16 3l5 5-3 1-3 5v3l-2 2-8-8 2-2h3l5-3zM9 15l-6 6"/>')+'</button>';
-  let seriesIndex = 0;
+  let seriesIndex = 0, cardIndex = 0;
   const rowMarkup = (fn, row) => {
-    const common = ' data-approved="' + escape(row.approvedAt ?? '') + '" data-search="' + escape(searchText(fn,row)) + '"';
+    const detailsId = 'outcome-details-' + (++cardIndex);
+    const describedBy = ' aria-describedby="' + detailsId + '"';
+    const common = ' data-function="' + escape(fn) + '" data-approved="' + escape(row.approvedAt ?? '') + '" data-search="' + escape(searchText(fn,row)) + '"';
     if (row.kind === 'single') {
       const {item} = row;
       const title = short(item.title);
       return '<li class="outcome-row outcome-entry" data-title="' + escape(title.toLowerCase()) + '"' + common +
         ' data-entry="' + escape(idOf(item)) + '"' + (visible(item) ? '' : ' hidden') + '><div class="outcome-main"><a class="outcome-title" ' +
-        link(item) + ' title="' + escape(item.title) + '">' + isolatedHtml(title, escape(title)) + '</a><div class="outcome-tags">' + tags(row,item) +
-        '</div></div><div class="outcome-meta">' + approvalAvatar(item) + meta(item,row) + '</div>' + cardIcon(row.category) + pin(item.title) + controls(idOf(item), item.title) + '</li>';
+        link(item) + describedBy + '>' + isolatedHtml(title, escape(title)) + '</a></div>' + cardLine(fn,row) +
+        cardIcon(row.category) + pin(item.title) + controls(idOf(item), item.title) + details(row,item,detailsId) + '</li>';
     }
     const runsId = 'outcome-runs-' + (++seriesIndex);
     const ids = row.runs.map(idOf).join(' ');
-    const latest = cardApprovalTime(row);
     const runs = row.runs.map(run => '<li class="outcome-entry" data-entry="' + escape(idOf(run)) + '"' + (visible(run) ? '' : ' hidden') +
       '><a ' + link(run) + '>' + isolatedHtml(run.title, escape(run.title)) + '</a><span>' + meta(run) + '</span></li>').join('');
     return '<li class="outcome-row outcome-series" data-series="' + escape(ids) + '" data-title="' + escape(row.title.toLowerCase()) + '"' + common +
-      (row.runs.some(visible) ? '' : ' hidden') + '><div class="outcome-main"><a class="outcome-title" ' + link(row.item) + ' title="' +
-      escape(row.item.title) + '">' + isolatedHtml(short(row.title), escape(short(row.title))) + '</a><div class="outcome-tags">' + tags(row,row.item) +
-      '<span class="series-badge"><span aria-hidden="true">&#8635;</span> ' + escape(row.cadence) + ' · ' + plural(row.runs.length,'run') +
-      '</span><button type="button" class="runs-toggle" aria-expanded="false" aria-controls="' + runsId + '">Earlier runs</button></div></div>' +
-      '<div class="outcome-meta">' + approvalAvatar(row.item) + 'Latest' + (latest ? ' · ' + latest : '') + '</div>' +
-      cardIcon(row.category) + pin(row.title) + controls(ids, row.title) + '<ul class="runs" id="' + runsId + '" aria-label="Runs of ' + escape(row.title) + '">' + runs + '</ul></li>';
+      (row.runs.some(visible) ? '' : ' hidden') + '><div class="outcome-main"><a class="outcome-title" ' + link(row.item) + describedBy +
+      '>' + isolatedHtml(short(row.title), escape(short(row.title))) + '</a><div class="outcome-tags"><button type="button" class="runs-toggle" aria-expanded="false" aria-controls="' + runsId + '">Earlier runs</button></div></div>' +
+      cardLine(fn,row) + cardIcon(row.category) + pin(row.title) + controls(ids, row.title) + '<ul class="runs" id="' + runsId + '" aria-label="Runs of ' + escape(row.title) + '">' + runs + '</ul>' + details(row,row.item,detailsId) + '</li>';
   };
   const sections = directory.map(({fn, rows}) => {
     const shown = rows.filter(r => r.runs.some(visible));
@@ -195,11 +221,12 @@ export function renderOutcomeDirectory(outcomes, {label, link, taskTitle = () =>
       categories.get(row.category).push(row);
     }
     const groups = [...categories].map(([group, items]) =>
-      '<section class="outcome-category"><h4 dir="auto">' + escape(outcomeGroupLabel(group)) + '</h4>' +
+      '<section class="outcome-category"><h4>' + groupPill(fn, group) +
+      ' <span class="outcome-group-count">' + items.filter(row => row.runs.some(visible)).length + '</span></h4>' +
       '<ul class="outcome-rows">' + items.map(row=>rowMarkup(fn,row)).join('') + '</ul></section>').join('');
     return '<details class="outcome-dept" open data-function="' + escape(fn) + '" data-label="' + label(fn) + '"' + (shown.length ? '' : ' hidden') +
       '><summary><h3>' + label(fn) + '</h3><span class="count">' + escape(sectionCount(shown)) + '</span><span class="caret" aria-hidden="true">&rsaquo;</span></summary>' +
-      groups +
+      '<ul class="outcome-rows outcome-latest" hidden></ul>' + groups +
       '<button type="button" class="outcome-more" aria-expanded="false" hidden>Show all</button></details>';
   }).join('');
   const allRows = directory.flatMap(({fn,rows}) => rows.map(row => ({fn,row})));

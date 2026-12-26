@@ -14,11 +14,14 @@ const PLAYBOOK_ACTIONS = { add: 'add', edit: 'edit', remove: 'archive', archive:
 /** Guidance is added or edited; a change that leaves no guidance removes it. */
 const GUIDANCE_ACTIONS = { add: 'add', edit: 'edit', remove: 'remove' };
 
-/** The event's action for a revision; the revision's own when it is not one Early keeps for that kind. */
+/**
+ * The event's action for a revision. Older versions named some changes otherwise ("replace",
+ * "import-guidance"): one that changed a text into another is an edit.
+ */
 function actionOf(kind, entry) {
   if (kind === 'guidance' && typeof entry.after !== 'string') return 'remove';
   return (kind === 'playbook' ? PLAYBOOK_ACTIONS : GUIDANCE_ACTIONS)[entry.action] ??
-    (entry.before == null ? 'add' : String(entry.action));
+    (entry.before == null ? 'add' : entry.after == null ? String(entry.action) : 'edit');
 }
 
 const RECORD_KEY = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/;
@@ -64,9 +67,8 @@ const reasonOf = value => typeof value === 'string' && value.trim() ? value.trim
  * {event, employee, kind, key, action, changedAt, approvedBy, createdBy, reason, sha256}. A workflow
  * saved with the hire (its file, with no revision adding it) is an "add" event dated by its creation
  * time, never by an estimate. An unedited bundled personal-assistant workflow has no event; one edited
- * in place has that add, from its bundled version, and its edits. `action` is the revision's own when
- * it is not one Early keeps. A version brought in from Early (`broughtIn`) is Early's already: it
- * has no event here, and neither has the workflow it added. Reads only.
+ * in place has that add, from its bundled version, and its edits. A version brought in from Early
+ * (`broughtIn`) is Early's already: it has no event here, and neither has the workflow it added. Reads only.
  */
 export function hireDocumentEvents(view, hire, summaryField = false, replacesDefaultField = false, workflowFields = false, sourceField = false) {
   const events = [];

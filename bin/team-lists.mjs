@@ -22,6 +22,9 @@ export const TEAM_LISTS = {
 
 const TEAM = { departments: 'departments', departmentHeads: 'heads', people: 'people', employees: 'employees', employeeDocuments: 'documents' };
 
+/** The lists that grow with the team: people, AI employees and their documents. */
+const RECORDS = { people: 'people', employees: 'employees', employeeDocuments: 'documents' };
+
 /**
  * Per command, which download list fills which input. A command takes `token` (or `tokens`, for a
  * team whose lists need more than one download) in place of the lists; an input passed as well is
@@ -33,6 +36,8 @@ export const LIST_INPUTS = {
   'team-from-early': TEAM,
   'import-team': TEAM,
   'employee-sync-state': { employees: 'employees' },
+  'mark-team-synced': RECORDS,
+  'compare-with-early': RECORDS,
   'employee-document-event-sync-state': { employeeDocumentEventDigests: 'digests' }
 };
 

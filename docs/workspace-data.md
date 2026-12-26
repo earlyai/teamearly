@@ -580,6 +580,12 @@ Open a task in Activity to find its saved results. A deliverable appears in Outc
 approved, and its approved version stays visible while a replacement is under review.
 Working results stay on the task.
 
+The Outcomes page opens on Recent: each department's five latest approvals, whatever their folder
+group and whether or not they are pinned. "Show all" lists the department's outcomes by folder group.
+Pinned lists the pinned outcomes of every department. Each folder group of a department has its own
+color. A card shows its title, folder group and date; resting on it for a second, or focusing it with
+the keyboard, shows its version, approver and one-line summary.
+
 An explicit revision link labeled “Open …” can identify a designed HTML rendition in the output folder. Its same-name sibling PDF is optional. The report opens in the existing script-disabled reader; use Open original for interactive features, or download the HTML or PDF from the reader.
 
 ## Meeting analysis

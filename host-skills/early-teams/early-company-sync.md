@@ -4,9 +4,12 @@ Step 4 of [Company in Early](early-company.md), read only during sign-in, a comp
 
 Contents: Owner; Company brief; Department briefs; Departments; Department heads; People and AI employees; Employee documents; Talent pool; Bring the team in; Workflow and guidance changes; Meeting settings; Tasks; Outputs; Who you are; Unlinked workspace; Linked workspace; Linked to a different Early company.
 
-Pass `expectedCompanyId` in every save and `begin_*` call here, as **Name the company in every save** in [Company in Early](early-company.md) says.
+Pass `expectedCompanyId` in every read, save and `begin_*` call here, as **Name the company in every call** in [Company in Early](early-company.md) says.
 
 4. **Bring the company in step** (only during sign-in or an approved change, never on its own).
+   **Moved to Early.** When `get_company` returns `migratedAt` for a linked workspace whose company (`active.company` in
+   `workspace`) has no `openedFromEarly`, send and change nothing here: follow **A teammate already moved it** in
+   [Move a company to Early](migrate.md) instead.
    During sign-in, first work out every value that would change, going through every item below
    in order (owner, company brief, department briefs, departments, department heads, people and AI
    employees, employee documents, Talent pool (first, before owner, when `--version` gives `talentPoolDir: null`), bring the team in, workflow and guidance changes, meeting settings, tasks, who you are; skip none), then ask the user once, before any write: "To finish connecting, your company will be <name>, with reports in <zone>. Go ahead?"
@@ -62,8 +65,9 @@ Pass `expectedCompanyId` in every save and `begin_*` call here, as **Name the co
        (or there is no `early`), and Early's changed if its `revision` is above 0 and differs from
        `early.revision` (or there is no `early`).
      - Only the local brief changed (or Early has none): send it (**Send briefs** below) with
-       `baseRevision` = Early's `revision`. Add to the question: "…, and the company brief stays as
-       you last edited it."
+       `baseRevision` = Early's `revision`. Add to the question: "…, and the company brief is shared
+       with your team, as you last edited it." When Early already has one, say instead "…, and the
+       company brief is updated for your team to the version you last edited."
      - Only Early's changed (or there is no local brief): add to the question "…, and the company
        brief will be updated to the version <savedBy name> saved on <date>." After the user agrees,
        preview with import-context (Early's exact `content`, `revision` as `earlyRevision`, and its
@@ -95,10 +99,13 @@ Pass `expectedCompanyId` in every save and `begin_*` call here, as **Name the co
      `functionKey`, and Early's with `get_department_brief` and that key as `department`; send it
      with the company brief in the same upload, with its `functionKey`; import-context and
      mark-context-synced take the same `functionKey`.
-     Call `list_department_briefs` once to skip departments that have no brief on either side. Put
-     every department brief in the same one question, by department name ("…, the Marketing brief
-     stays as you last edited it, and the Sales brief will be updated to the version <savedBy name> saved on
-     <date>"); ask "which should the company keep" per department when both changed. A department
+     Two lists say which departments to compare: `list_department_briefs` (call it once) and
+     department sync-state, where `briefHere: true` marks each one with a brief in this workspace.
+     Compare every department in either list and skip only those in neither: one that Early does not
+     list but that has `briefHere: true` is a brief that Early does not have yet, so it is sent. Put
+     every department brief in the same one question, by department name and in the company brief's words
+     ("…, the Marketing brief is shared with your team, as you last edited it, and the Sales brief will be
+     updated to the version <savedBy name> saved on <date>"); ask "which should the company keep" per department when both changed. A department
      brief in Early whose department is not in the workspace is never created; say once "<key> has
      a brief, but this workspace has no <key> department." and change nothing for it. If Early
      has no department brief tools (`list_department_briefs` is not available), skip department
@@ -191,84 +198,54 @@ Pass `expectedCompanyId` in every save and `begin_*` call here, as **Name the co
      once more; for any other refusal show its message and leave that head as it is. If Early has
      no head tools (`list_department_heads` is not available), skip heads without mentioning them.
    - **People and AI employees.** Same workspaces. Each person and each AI employee (active or
-     retired) goes from the workspace to Early by its ID, which never changes. Read Early's with
-     `list_people` and `list_employees` once, and the workspace's with people-sync-state and
-     employee-sync-state (each record's fields, `sha256`, `early` and `unsendable`); run
-     employee-sync-state with a download `token`, so it downloads Early's AI employee list itself
-     and marks an AI employee whose name another active one already has, here or in Early.
-     That list also tells it whether Early keeps each AI employee's `newHire` and `workflowCount`
-     (an item carries `newHire`): only then does it list them, and its `sha256` includes them.
-     Save AI employees in the order it lists them (retirements and renames before new ones, so a
-     freed name can be taken in the same sign-in). Whenever you run mark-employee-synced, pass
-     `statusField` true when Early's item or save result has a `newHire` field, false when it has
-     none. For each record:
-     - Early would refuse it (`unsendable`): never send it; name it with the others Early would
-       refuse, by name, and change nothing for it. For a name clash, that says to rename one.
-     - Same values: the local `sha256` equals Early's. Nothing to ask; if `early` is missing or has
-       another revision, run mark-person-synced or mark-employee-synced (`earlyRevision` and
-       `earlySha256` from Early, `sha256` from sync-state).
-     - Only its New hire state and workflow count are added: the AI employee has a `legacySha256`,
-       Early's `sha256` equals it, and `early.sha256` equals it too. Early kept it before it kept
-       those fields. Save it as below, with `baseRevision` = Early's `revision`. Never call it
-       changed or updated, and never say it replaces anyone's; count them together in the question:
-       "…, and Early gets the New hire state and workflow count of <n> AI employees" (for one, "of a/<name>").
-     - The local record changed (its `sha256` differs from `early.sha256`, or there is no `early`):
-       `save_person` or `save_employee` with the record's fields exactly as sync-state lists them
-       (without `sha256`, `legacySha256`, `early` and `unsendable`; `newHire` and `workflowCount` only when it lists them)
-       and `baseRevision` = Early's `revision` (0 when Early does not
-       have it), then mark it synced with the returned `revision` and `sha256`. A change in an AI
-       employee's New hire state or workflow count (its first task taught it, or a workflow was
-       approved or removed) is a change like any other: "…, a/<name>'s record is updated". Name these in the
-       question all together and briefly: "…, and your 2 people and 25 AI employees
-       are added" (or "…, a/<name>'s record is updated"). If Early's record also changed since
-       `early` (its `revision` differs from `early.revision`), say whose it replaces: "…, a/<name>'s
-       record is updated, replacing the one <savedBy name> saved on <date>".
-     - Only Early's changed, or Early has it and the workspace does not: it comes in with **Bring
-       the team in** below.
-     If a save reports a newer revision, read Early's again and apply the rules once more; for any
-     other refusal show its message and leave that record for the next sign-in. If Early has no
-     people tools (`list_people` is not available), skip people, employees and **Who you are**
-     without mentioning them.
+     retired) goes from the workspace to Early by its ID, which never changes. Call `begin_download`
+     and run compare-with-early once with its `token` and the signed-in email from `whoami` as
+     `accountEmail` (its `account` is for **Who you are** below), passing that data on stdin as in **Send
+     documents**. It downloads Early's people, AI employees and documents itself, compares them with
+     this workspace by the sign-in rules, and returns only what is to be done, for this item and
+     **Employee documents**. Never compare these lists yourself, and never write a loop or script
+     for it or for what it returns. For `people` and `employees`:
+     - `unsendable`: Early would refuse these. Never send them; name each with the others Early would
+       refuse, with its `message`, and change nothing for it. For a name clash, that says to rename one.
+     - `send`: after the yes, `save_person` or `save_employee` with the entry's `record` exactly as
+       listed (it includes `baseRevision`), in the order listed (retirements and renames come before
+       new ones, so a freed name can be taken in the same sign-in). Name these in the question all
+       together and briefly: "…, and your 2 people and 25 AI employees are added" (those with `new`;
+       only the count above five), "…, a/<name>'s record is updated" (the others; a change in New
+       hire state or workflow count is a change like any other), and with `replaces`, "…, a/<name>'s
+       record is updated, replacing the one <replaces.by> saved on <replaces.on>".
+     - `send` with `fieldsOnly`: only its New hire state and workflow count are added. Save it the same
+       way. Never call it changed or updated, and never say it replaces anyone's; count them together
+       in the question: "…, and Early gets the New hire state and workflow count of <n> AI employees"
+       (for one, "of a/<name>").
+     What only Early changed, or only Early has, comes in with **Bring the team in** below.
+     **Mark the team synced.** When `toMark` is above 0, and once more after the last save here, call
+     `begin_download` and run mark-team-synced with `--confirm` and its `token`, passing that data on
+     stdin the same way. It downloads Early's lists itself and records every person, AI employee and
+     document that matches. It needs no question. Never mark them one by one.
+     If a save reports a newer revision, run compare-with-early again with a new `token` and apply
+     the rules once more; for any other refusal show its message and leave that record for the next
+     sign-in. If Early has no people tools (`list_people` is not available), skip people, employees
+     and **Who you are** without mentioning them.
    - **Employee documents.** Same workspaces, after people and AI employees. Each AI employee's
      role text, onboarding, workflows (archived ones too, and the bundled assistant workflows a
      paired employee inherits) and guidance go from the workspace to
-     Early by employee, `kind` and `key`; only their latest version is kept there. Read Early's
-     with `list_employee_documents` once, then the workspace's with employee-document-sync-state
-     (each document's `sha256`, `early` and `unsendable`, without content), with `summaryField`
-     true when an entry Early listed has a `summary` field (null or not): that Early keeps a
-     workflow's description as its own field. **When Early listed none** (a new company), pass all
-     four of these fields true: Early keeps them, so nothing has to move later. Otherwise (entries
-     without it, an older Early) pass `summaryField` false, and the description stays in the text, as before. Likewise pass
-     `replacesDefaultField` true when an entry Early listed has a `replacesDefault` field, and
-     `workflowFieldsField` true when one has a `workflowType` field (that Early keeps a workflow's
-     type and onboarding as their own fields), false when Early listed entries and none has it (an
-     older Early: they stay in the text). Pass
-     `sourceField` the same way for a `source` field (Early keeps where a workflow came from). Pass the same `summaryField`,
-     `workflowFieldsField` and `sourceField` to upload-employee-documents, and all four to
-     employee-document-event-sync-state. For each workspace document:
-     - Early would refuse it (`unsendable`): never send it; name it with the others Early would
-       refuse, by employee and document name, and change nothing for it.
-     - Same version: the local `sha256` equals Early's. Nothing to ask; if `early` is missing or has
-       another revision, run mark-employee-document-synced (`earlyRevision` and `earlySha256` from
-       Early, `sha256` from sync-state).
-     - Only its description, type, onboarding or source moves: the document has a `legacySha256`, Early's
-       `sha256` equals it, and `early` is missing or its `sha256` equals it too. Earlier versions
-       kept a workflow's description, type and onboarding inside its text; now they are their own
-       fields. Send it as in **Send documents** below, with `baseRevision` = Early's `revision`.
-       Never call these changed or updated; count them together in the question: "…, and workflow
-       details move into their own fields on <n> workflows" (for one, "on a/<name>'s Launch workflow").
-     - It has `starter: true` (still the text it started with) and Early has another version: never
-       send it or name it as a change; Early's comes in with **Bring the team in** below.
-     - The local one changed (its `sha256` differs from `early.sha256`, or there is no `early`):
-       send it as in **Send documents** below, with `baseRevision` = Early's `revision` (0 when
-       Early does not have it). Name these in the question all together and briefly, by employee:
+     Early by employee, `kind` and `key`; only their latest version is kept there. Use the
+     `documents` compare-with-early returned above, and pass its `documentFields` as they are:
+     `summaryField`, `workflowFieldsField` and `sourceField` to upload-employee-documents, and all
+     four to employee-document-event-sync-state.
+     - `unsendable`: Early would refuse these. Never send them; name each with the others Early would
+       refuse, by employee and document name, with its `message`, and change nothing for it.
+     - `send`: send each AI employee's `documents` as in **Send documents** below, with the
+       `baseRevision` listed. Name these in the question all together and briefly, by employee:
        "…, and the workflows and guidance of a/<name> and 24 other AI employees are added" (or "…,
-       a/<name>'s Launch workflow is updated"). A workflow that replaces an Assistant default, sent
-       before Early kept that, is sent once this way too. If Early's also changed since `early` (its `revision`
-       differs from `early.revision`), say whose it replaces: "…, replacing the version <savedBy
-       name> saved on <date>".
-     - Only Early's changed, or Early has it and the workspace does not: it comes in with **Bring
-       the team in** below.
+       a/<name>'s Launch workflow is updated"), and with `replaces`, "…, replacing the version
+       <replaces.by> saved on <replaces.on>".
+     - `send` with `fieldsOnly`: only its description, type, onboarding or source moves into its own
+       field. Send it the same way. Never call these changed or updated; count them together in the
+       question: "…, and workflow details move into their own fields on <n> workflows" (for one, "on
+       a/<name>'s Launch workflow").
+     What only Early changed, or only Early has, comes in with **Bring the team in** below.
      If Early has no document tools (`list_employee_documents` is not available), skip documents
      without mentioning them.
 
@@ -280,7 +257,7 @@ Pass `expectedCompanyId` in every save and `begin_*` call here, as **Name the co
      `printf '%s' '<the JSON>' | node <utility> upload-employee-documents --data - --confirm …`,
      following [the rule for Early's single-use tokens](SKILL.md). While the result has `remaining`, begin
      another upload for those. If an upload sends nothing and returns the same `remaining`, stop: say those could not be sent this time. Each document's `status`: `saved` and `unchanged` are done (the
-     plugin records them itself); for `conflict`, read Early's list again and apply the rules once
+     plugin records them itself); for `conflict`, run compare-with-early again with a new `token` and apply the rules once
      more; for `invalid` or `too-long`, show its message by employee and document name and leave it
      for the next sign-in. If the upload itself is refused (for example the token expired), begin
      a new one once; if it fails again, say the documents could not be saved this time and will be
@@ -336,6 +313,13 @@ Pass `expectedCompanyId` in every save and `begin_*` call here, as **Name the co
      here meanwhile (`name` is its name here): say "…, and bringing in a/<name> is finished, keeping the
      changes made here". Those changes are offered to Early at the next sign-in. Until then the sync-state
      commands leave it and its documents out, so nothing of it is ever sent to Early.
+     **Waiting for a task.** Each of `notes.waitingForTask` completed a task that Early knows of and
+     this workspace lacks, so nothing of its record reaches Early yet. Leave them out of the
+     question. When this sign-in brings tasks in, run team-from-early once more after that (with a
+     new download `token`) and use its `notes.waitingForTask` instead. For those still listed, say
+     once, after sign-in is reported: "a/<name> isn't in step with your team yet, because a task they
+     completed isn't here. Changes you make to a/<name> stay on this computer until it is." Name
+     them together; only the count above five. Ask nothing about it.
      After the yes, preview with import-team (with a new download `token`), then save with its
      `reviewToken`, `--confirm` and another new `token`. A record it returns `refused` stays as it is here; show its message by name. Then
      bring its `documents` in with the download, exactly as import-team returned them (never from
@@ -477,8 +461,9 @@ Pass `expectedCompanyId` in every save and `begin_*` call here, as **Name the co
      not are brought in too, with their tasks. If Early has no output tools (`list_outputs` is not
      available), skip outputs without mentioning them.
    - **Who you are.** Only for a workspace linked, or being linked, to this Early company, after
-     people are brought in step. Compare emails and names ignoring case. If a person in
-     `list_people` has an `account` whose email is the signed-in email from `whoami`, that is who
+     people are brought in step. Use the `account` compare-with-early returned, and after new people came
+     in, run it once more with a new `token`; never search `list_people` for this, by reading or with a
+     script. Compare emails and names ignoring case. When its `person` is not null, that is who
      the user is: nothing to ask, and when that person is the workspace owner and the owner steps
      below would change something, apply them as part of the main question's yes ("…, and you (<whoami email>) are <name>, the
      company's owner"). Otherwise:
@@ -486,14 +471,13 @@ Pass `expectedCompanyId` in every save and `begin_*` call here, as **Name the co
        owner is the signed-in user under the workspace owner's name, add to the main question:
        "…, and you (<whoami email>) are <owner's name>." (If that is the only change, ask "To finish
        connecting, you'll be recorded as <name>. Go ahead?")
-     - **This machine's person.** When the workspace's `sessionHumanId` is a workspace person not
-       linked to an account, ask separately as below, but only: "Are you <their name>? Your account
+     - **This machine's person.** When the workspace's `sessionHumanId` is one of
+       `peopleWithoutAccount`, ask separately as below, but only: "Are you <their name>? Your account
        (<whoami email>) will be recorded as theirs." A clear yes means that person; a no means ask
        the question below instead.
      - **Otherwise ask separately.** Never fold it into the main question: one "Go ahead" must not
        record the signed-in account as someone. In the same message, after the main question, ask on
-       its own line: "Which of these people are you: <names of workspace people not linked to an
-       account in Early>? Your account (<whoami email>) will be recorded as theirs." When two of them
+       its own line: "Which of these people are you: <names in `peopleWithoutAccount`>? Your account (<whoami email>) will be recorded as theirs." When two of them
        share a name, add each one's title, else department: "<name> (Writer), <name> (Sales)". Only a reply
        that clearly names one of them as the user (for example "I'm <name>") counts. A general "Go
        ahead" approves only the other values: bring them in step, then ask this question once more

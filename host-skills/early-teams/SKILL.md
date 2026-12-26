@@ -19,8 +19,10 @@ show or repeat it in a reply. Build the JSON inline in that one `printf`; do not
 helper files or scripts. A token is spent or expires: for the next run, call the `begin_*` tool again.
 
 First, once per conversation and before any company work, run the bundled utility with `--backend`
-(it only reads settings). If it returns `storage: "backend"`, read [Company in Early](early-company.md)
-and [Save approved changes to Early](early-company-saves.md) before naming the company or acting on it.
+(it only reads settings), and `workspace` for the company this conversation works in. When `workspace` returns
+`active.savesInEarly: true`, read [Work directly in Early](early-direct.md) before naming the company or acting on it, and
+none of the files it replaces. Otherwise, if `--backend` returns `storage: "backend"`, read [Company in Early](early-company.md)
+and [Save approved changes to Early](early-company-saves.md) first. Check `workspace` again whenever the conversation changes company.
 
 **Only Early.** To the user there is one Early. Never mention an environment, a channel, a server address or a choice between Early servers, in a question, a
 status line or your own explanation of a problem; say "sign in to Early".
@@ -34,7 +36,8 @@ user's Early account before any company work, and the utility enforces it. It re
 operation with error code `SIGN_IN_REQUIRED` until it has confirmed the sign-in itself, which lasts a
 day. Whenever a result has that code: call the server's `whoami` tool. If it succeeds, call
 `begin_download` and pass its token to the utility's `verify-sign-in`, then run the refused operation
-again without mentioning the check. If `whoami` is not available or fails, say in one plain line that
+again without mentioning the check. If `begin_download` refuses with `company_required`, call it again
+with the `id` from `get_company` (`ifExists: true`) as `expectedCompanyId`. If `whoami` is not available or fails, say in one plain line that
 TeamEarly needs them to sign in to their Early account first, follow sign-in in
 [Connect to your Early account](early-account.md), and continue their request once it is confirmed.
 Once confirmed, when `--version` gives `talentPoolDir: null`, bring the Talent pool in before any
@@ -114,7 +117,7 @@ For `WRITE_BLOCKED`, `WORKSPACE_LOCKED`, or a save whose dashboard wasn't refres
 
 | Request | Local operation |
 | --- | --- |
-| company | Follow [Manage companies](companies.md): list, add, join, use and open. |
+| company | Follow [Manage companies](companies.md): list, add, join, use (switch) and open. |
 | create-company | Follow [Manage companies: Create](companies.md#create). |
 | rename-company | Show the current and new name, then save the new name with rename-company after approval. The company ID and records stay the same. With `storage: "backend"`, follow [Company in Early](early-company.md). |
 | company-workspace | workspace shows the active path and default; workspace-use selects for this conversation; workspace-set-default saves a future default. Use workspace-timezone to view or preview the reporting time zone for that workspace. Save a reviewed time zone with its review token and `--confirm`. For an explicit migration request, follow [Organization layout](organization-layout.md). Changes need confirmation. |
@@ -128,6 +131,7 @@ For `WRITE_BLOCKED`, `WORKSPACE_LOCKED`, or a save whose dashboard wasn't refres
 | train-employee | Follow [Scope feedback and lessons](scoped-training.md). Update the workflow for a job-specific correction. |
 | talent-pool | View the Talent pool. Follow [Talent pool](talent-pool.md). |
 | update | Follow [Update TeamEarly](#update-teamearly). |
+| migrate | Move a company from a folder on this computer to Early. Follow [Move a company to Early](migrate.md). Also when a result has the code `COMPANY_MOVED`, or `workspace` returns `continuesIn` or `previousWorkspace` (see **Afterwards** there). |
 | sign-in / status / sign-out | Early account connection: optional unless `--backend` returns `signInRequired: true`. Follow [Connect to your Early account](early-account.md). Start sign-in only when the user asked or sign-in is required for the company work they asked for. |
 
 ## Connect to your Early account
@@ -138,7 +142,8 @@ joined another team), follow **Sign-in no longer valid** there, whatever the use
 
 ## Company in Early
 
-Only when the bundled utility's `--backend` result has `storage: "backend"`, follow [Company in Early](early-company.md)
+When `workspace` returns `active.savesInEarly: true`, follow only [Work directly in Early](early-direct.md). Otherwise, only
+when the bundled utility's `--backend` result has `storage: "backend"`, follow [Company in Early](early-company.md)
 and [Save approved changes to Early](early-company-saves.md). Read [Bring the company in step](early-company-sync.md)
 directly from here only during sign-in, a company rename or time-zone change (steps 5–6), or when
 a save step names one of its procedures.
@@ -161,7 +166,7 @@ Read the files it routes to directly from here: [company context template](compa
 
 ## Change an outcome listing
 
-Any persona can help when explicitly asked. Resolve the existing output, show its title and the intended listing change, and confirm. Use `set-outcome-visibility` with the output ID, current approved revision ID and boolean visible. This only changes whether it is listed, on the dashboard and, after the next output sync, in the web app; never approve a draft or create a replacement output. Normal save and approval continue to list eligible deliverables automatically.
+Any persona can help when explicitly asked. Resolve the existing output, show its title and the intended listing change, and confirm. Use `set-outcome-visibility` with the output ID, current approved revision ID and boolean visible. This only changes whether it is listed, on the dashboard and, once Early has it, in the web app; never approve a draft or create a replacement output. Normal save and approval continue to list eligible deliverables automatically.
 
 ## Work and approve
 

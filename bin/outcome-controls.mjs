@@ -121,20 +121,11 @@ export function outcomeControls(){
 
 // Runs inside the generated dashboard: search, department filter, sort, page size and series runs
 // for the Approved outcomes list. Without JavaScript every section stays open and complete.
-/**
- * Rows the collapsed view hides: pinned rows always show, and the other rows fill the remaining
- * slots in the order shown. Embedded in the page next to outcomeFinder.
- */
-export function overLimitRows(rows, pinned, page){
-  const room=Math.max(0,page-rows.filter(pinned).length);
-  return new Set(rows.filter(row=>!pinned(row)).slice(room));
-}
-
 export function outcomeFinder(){
   const band=document.getElementById('outcomes');
   const toolbar=band?.querySelector('.outcome-toolbar');
   if(!toolbar) return;
-  const PAGE=3, sortKey='early-teams:outcome-sort';
+  const PAGE=5, sortKey='early-teams:outcome-sort';
   const views=band.querySelector('.outcome-view'), toggle=views.querySelector('.outcome-search-toggle');
   const modes=[...views.querySelectorAll('[data-outcome-mode]')], noPins=band.querySelector('.outcome-no-pins');
   const company=document.getElementById('outcome-config')?.dataset.company;
@@ -149,6 +140,9 @@ export function outcomeFinder(){
   const note=band.querySelector('.outcome-hidden-note');
   const sections=[...band.querySelectorAll('.outcome-dept')], chips=[...band.querySelectorAll('.chip')];
   const rows=[...band.querySelectorAll('.outcome-row')];
+  // Rows move between the department's latest list and their own folder group.
+  const home=new Map(rows.map(row=>[row,row.parentElement]));
+  const rowsOf=new Map(sections.map(section=>[section,[...section.querySelectorAll('.outcome-row')]]));
   const expanded=new Set();
   let department='', mode='recent', showHidden=false, timer;
   // A pin on a recurring series follows it when a new run is approved.
@@ -190,20 +184,18 @@ export function outcomeFinder(){
     const runs=series.reduce((n,row)=>n+row.dataset.series.split(' ').length,0);
     return [singles?plural(singles,'outcome'):'',plural(series.length,'series','series'),plural(runs,'run')].filter(Boolean).join(' · ');
   };
-  const order=()=>{
-    for(const list of band.querySelectorAll('.outcome-rows')) list.append(...[...list.children].sort((a,b)=>
-      Number(isPinned(b))-Number(isPinned(a)) || (!toolbar.hidden && sort.value==='title' ?
-        a.dataset.title.localeCompare(b.dataset.title) : b.dataset.approved.localeCompare(a.dataset.approved))));
-  };
+  const compare=(a,b)=>!toolbar.hidden && sort.value==='title' ?
+    a.dataset.title.localeCompare(b.dataset.title) : b.dataset.approved.localeCompare(a.dataset.approved);
   const apply=()=>{
     const raw=input.value.trim(), query=raw.toLowerCase();
     const shown=row=>showHidden || !row.hidden;
     const counts=new Map();
     // matched counts listed outcomes for the status line; onScreen also counts hidden rows shown by "Show".
     let matched=0, onScreen=0;
+    const recent=!query && mode==='recent';
     for(const section of sections){
       const key=section.dataset.function, inScope=!department || department===key;
-      const sectionRows=[...section.querySelectorAll('.outcome-row')];
+      const sectionRows=rowsOf.get(section);
       const hits=sectionRows.filter(row=>query ? query.split(/\s+/).every(word=>row.dataset.search.includes(word)) : mode!=='pinned' || isPinned(row));
       for(const row of sectionRows){
         const hit=hits.includes(row);
@@ -220,16 +212,24 @@ export function outcomeFinder(){
       if(inScope) matched+=listed.length;
       const visible=hits.filter(shown);
       if(inScope) onScreen+=visible.length;
-      const limit=Math.max(PAGE,visible.filter(isPinned).length);
-      const limited=!query && mode==='recent' && !expanded.has(key) && visible.length>limit;
-      const hidden=limited ? overLimitRows(visible,isPinned,PAGE) : new Set();
-      for(const row of sectionRows) row.classList.toggle('is-over-limit',hidden.has(row));
+      // Recent shows the first five of the department, whatever their folder group. Pins do not change it.
+      const collapsed=recent && !expanded.has(key);
+      const first=collapsed ? [...visible].sort(compare).slice(0,PAGE) : [];
+      for(const row of [...sectionRows].sort(compare)){
+        row.classList.toggle('is-over-limit',collapsed && visible.includes(row) && !first.includes(row));
+        home.get(row).append(row);
+      }
+      const latest=section.querySelector('.outcome-latest');
+      latest.append(...first);
+      latest.hidden=!first.length;
       for(const group of section.querySelectorAll('.outcome-category')){
-        group.hidden=![...group.querySelectorAll('.outcome-row')].some(row=>
+        const listing=[...group.querySelectorAll('.outcome-row')].filter(row=>
           shown(row) && !row.classList.contains('is-filtered') && !row.classList.contains('is-over-limit'));
+        group.hidden=!listing.length;
+        group.querySelector('.outcome-group-count').textContent=listing.length;
       }
       const more=section.querySelector('.outcome-more');
-      more.hidden=Boolean(query) || mode==='pinned' || visible.length<=limit;
+      more.hidden=!recent || visible.length<=PAGE;
       more.textContent=expanded.has(key) ? 'Show fewer' : 'Show all '+visible.length;
       more.setAttribute('aria-expanded',String(expanded.has(key)));
       section.querySelector('.count').textContent=describe(listed);
@@ -270,7 +270,7 @@ export function outcomeFinder(){
     toggle.setAttribute('aria-expanded',String(open));
     if(open) input.focus();
     else { input.value=''; department=''; }
-    order(); apply();
+    apply();
   };
   views.hidden=false;
   toggle.addEventListener('click',()=>openSearch(toolbar.hidden));
@@ -286,7 +286,7 @@ export function outcomeFinder(){
     event.preventDefault();
     openSearch(true);
   });
-  sort.addEventListener('change',()=>{ try { localStorage.setItem(sortKey,sort.value); } catch { /* Storage may be unavailable. */ } order(); apply(); });
+  sort.addEventListener('change',()=>{ try { localStorage.setItem(sortKey,sort.value); } catch { /* Storage may be unavailable. */ } apply(); });
   for(const chip of chips) chip.addEventListener('click',()=>{ department=chip.dataset.dept; apply(); });
   for(const section of sections) section.querySelector('.outcome-more').addEventListener('click',()=>{
     const key=section.dataset.function;
@@ -300,8 +300,8 @@ export function outcomeFinder(){
       if(isPinned(row)) for(const id of rowIds) pins.delete(id);
       else pins.add(rowIds[0]);
       if(pinKey) try {localStorage.setItem(pinKey,JSON.stringify([...pins]));} catch { /* Storage is optional. */ }
-      order(); apply();
-      if(!row.classList.contains('is-filtered') && !row.classList.contains('is-over-limit')) pin.focus();
+      apply();
+      if(!row.classList.contains('is-filtered') && !row.classList.contains('is-over-limit')) pin.focus({preventScroll:true});
       else modes.find(button=>button.dataset.outcomeMode===mode)?.focus();
     }
     if(event.target.closest('[data-clear-search]')){ input.value=''; apply(); input.focus(); }
@@ -309,6 +309,5 @@ export function outcomeFinder(){
     if(event.target.closest('.outcome-show-hidden')){ showHidden=!showHidden; apply(); }
   });
   document.addEventListener('early-teams:outcomes-changed',apply);
-  order();
   apply();
 }

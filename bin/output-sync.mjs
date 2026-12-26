@@ -8,9 +8,10 @@
 // never pass through the conversation. Each output's Early link ({revision, sha256}) is kept beside
 // it in early.json, so recording a match never changes the output itself.
 import { addOutcomeStorageLocations, outcomeStorageSettings, outputContentStore } from './outcome-storage.mjs';
+import { keptInEarly } from './backend.mjs';
 import { digest, json, key, requireThat } from './store.mjs';
 import { normalizedName } from './early-limits.mjs';
-import { recordVisible, updateTaskListings, VISIBILITY_FILE, visibilityFile, withCarriedVisibility } from './outcome-visibility.mjs';
+import { choiceTime, recordVisible, writtenAt, updateTaskListings, VISIBILITY_FILE, visibilityFile, withCarriedVisibility } from './outcome-visibility.mjs';
 import { isoTime, stampRecord } from './record-metadata.mjs';
 import { earlyTask, linkTask, oneLine, packTaskBatch, readTask, taskSummary, TOO_BIG, withLocalFields } from './task-sync.mjs';
 
@@ -56,12 +57,13 @@ export function outputTitle(value) {
   return value;
 }
 
-/** Every output in the workspace: {dir, record}, by its folder. */
-export function outputEntries(data) {
+/** Every output in the workspace: {dir, record}, by its folder; with `only`, those in a folder of that ID. */
+export function outputEntries(data, only) {
   const entries = [];
   for (const fn of data.dirs(['outputs'])) {
     for (const category of data.dirs(['outputs', fn])) {
       for (const outputId of data.dirs(['outputs', fn, category])) {
+        if (only !== undefined && outputId !== only) continue;
         const dir = ['outputs', fn, category, outputId];
         const raw = data.read([...dir, 'output.json'], true);
         if (raw !== undefined) entries.push({ dir, record: JSON.parse(raw) });
@@ -74,7 +76,7 @@ export function outputEntries(data) {
 /** The output with this ID, or null when the workspace has none; an ID in two places is refused. */
 export function localOutput(data, outputId) {
   key(outputId, 'output ID');
-  const matches = outputEntries(data).filter(entry => entry.dir[3] === outputId);
+  const matches = outputEntries(data, outputId);
   requireThat(matches.length <= 1 && matches.every(entry => entry.record.id === outputId), 'Unknown or ambiguous output: ' + outputId);
   return matches[0] ?? null;
 }
@@ -157,7 +159,9 @@ function recordProblem(record, text) {
 export function readOutput(data, entry) {
   const { dir } = entry;
   requireThat(entry.record.id === dir[3], 'Output ID does not match its folder');
-  const record = withCarriedVisibility(entry.record, visibilityFile(data, dir));
+  const file = visibilityFile(data, dir);
+  // In a company kept in Early the record is what Early has: a choice made beside it is still to be saved.
+  const record = file && keptInEarly(data.load(['company.json'])) ? entry.record : withCarriedVisibility(entry.record, file);
   const text = outputRecordText(record);
   let unsendable = recordProblem(record, text);
   const external = storedExternally(record);
@@ -184,8 +188,31 @@ function followEarlyVisibility(data, dir, record) {
   const visible = recordVisible(record);
   const file = visibilityFile(data, dir);
   if (visible === undefined || file === undefined || file.visible === visible) return;
+  // The dashboard's buttons give no time: that choice is newer than this computer's last refresh, and is saved after it.
+  if (!file.invalid && !file.changedAt && keptInEarly(data.load(['company.json']))) return;
   const changedAt = isoTime(record.visibility.changedAt) ?? undefined;
   data.write([...dir, VISIBILITY_FILE], json(stampRecord({ visible }, file.invalid ? null : file.saved, changedAt)));
+}
+
+/**
+ * The listing choices made with the dashboard's buttons that Early does not have yet, in a company kept there:
+ * {outputId, revisionId, visible, name}. The buttons write only the file beside the output, without a time. One
+ * that says what the record says is removed, so that it never hides a teammate's later choice. So is one that is
+ * older than the choice in the record, listed with `replaced`. `unfinished` holds the choices ({outputId: visible})
+ * Early may or may not have, as its answer got lost: until that is known, a different one here is kept.
+ */
+export function dashboardChoices(data, unfinished = new Map()) {
+  return outputEntries(data).flatMap(({ dir, record }) => {
+    const file = visibilityFile(data, dir);
+    if (!file || file.invalid || file.changedAt) return [];
+    const choice = { outputId: record.id, revisionId: record.currentApprovedRevisionId, visible: file.visible, name: record.title };
+    if (unfinished.has(record.id)) return unfinished.get(record.id) === file.visible ? [] : [choice];
+    const same = file.visible === (recordVisible(record) ?? true), at = choiceTime(data, dir).getTime();
+    // A teammate's clock may be ahead of this one: a choice made while theirs was already shown here is the later one.
+    const replaced = !same && Date.parse(record.visibility?.changedAt) > at && writtenAt(data, [...dir, 'output.json']) >= at;
+    if (same || replaced) data.remove([...dir, VISIBILITY_FILE]);
+    return same ? [] : replaced ? [{ ...choice, replaced }] : record.currentApprovedRevisionId ? [choice] : [];
+  });
 }
 
 const outputState = output => ({ outputId: output.outputId, title: output.record.title,
@@ -295,8 +322,8 @@ function saveEarlyOutput(data, incoming, revision, sha256) {
       source.create(parts, incoming.content);
     }
   }
-  // The Outcomes folder chosen here stays when Early's copy does not carry it yet.
-  if (current && incoming.record.location === undefined) {
+  // The Outcomes folder chosen here stays when Early's copy does not carry it yet, unless Early holds the only real copy.
+  if (current && !keptInEarly(data.load(['company.json'])) && incoming.record.location === undefined) {
     try {
       const here = data.load([...current.dir, 'output.json']);
       if (here.location !== undefined) incoming.record.location = here.location;

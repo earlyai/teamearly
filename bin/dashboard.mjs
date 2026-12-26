@@ -41,7 +41,7 @@ const teamAnchor = (team) => 'org-' + encodeURIComponent(team.id);
 // User-written text keeps its own direction (Hebrew right to left) inside the English page.
 const isolate = (text) => isolatedHtml(text, escape(text));
 
-import { outcomeControls, outcomeFinder, overLimitRows, taskOutputSearch } from './outcome-controls.mjs';
+import { outcomeControls, outcomeFinder, taskOutputSearch } from './outcome-controls.mjs';
 import { columnMenu, initializeTaskColumns, initializeTableSort } from './task-columns.mjs';
 
 const navIcon = name => {
@@ -659,7 +659,7 @@ export function writeDashboard(data, company, org, tasks, outcomes, published, t
     const key='work/'+task.id+'/brief.md';
     if(Object.hasOwn(docs,key))task.documentKey=key;
   }
-  const pageScript = (departmentConfigurationScript() + '\n' + '('+taskOutputSearch.toString()+')();\n(' +outcomeControls.toString()+')();\nconst overLimitRows='+overLimitRows.toString()+';\n('+outcomeFinder.toString()+')();\n'+'const initializeSort='+initializeTableSort.toString()+';\nconst initializeColumns='+initializeTaskColumns.toString()+';const taskTable=document.querySelector(".aligned-tasks");initializeColumns(undefined,taskTable,initializeSort(taskTable));document.addEventListener("click",e=>document.querySelectorAll(".column-settings[open]").forEach(m=>{if(!m.contains(e.target))m.open=false;}));' + '\n' + navigationScript + '\n' + activityFeedScript + '\n' + recentWorkScript + '\n' + readerScript + '\n' + meetingScript + '\n' + teamGrowthScript + '\n' + playbookGrowthScript + '\n' + workGrowthScript)
+  const pageScript = (departmentConfigurationScript() + '\n' + '('+taskOutputSearch.toString()+')();\n(' +outcomeControls.toString()+')();\n('+outcomeFinder.toString()+')();\n'+'const initializeSort='+initializeTableSort.toString()+';\nconst initializeColumns='+initializeTaskColumns.toString()+';const taskTable=document.querySelector(".aligned-tasks");initializeColumns(undefined,taskTable,initializeSort(taskTable));document.addEventListener("click",e=>document.querySelectorAll(".column-settings[open]").forEach(m=>{if(!m.contains(e.target))m.open=false;}));' + '\n' + navigationScript + '\n' + activityFeedScript + '\n' + recentWorkScript + '\n' + readerScript + '\n' + meetingScript + '\n' + teamGrowthScript + '\n' + playbookGrowthScript + '\n' + workGrowthScript)
     // Browsers hash inline scripts after turning CRLF/CR into LF; a CRLF install would otherwise break the CSP hash.
     .replace(/\r\n?/g, '\n');
   const scriptHash = createHash('sha256').update(pageScript).digest('base64');
@@ -720,7 +720,11 @@ export function writeDashboard(data, company, org, tasks, outcomes, published, t
       return {name:humanNames.get(id), badge:'<span class="avatar" aria-hidden="true">'+
         (image ? '<img class="persona-avatar" alt="" src="'+escape(image)+'">' : initials(humanNames.get(id)))+'</span>'};
     },
-    taskTitle:item => titles.get(item.revision.producedBy?.taskId) ?? ''});
+    taskTitle:item => titles.get(item.revision.producedBy?.taskId) ?? '',
+    summary:item => {
+      const saved = tasks.find(task => task.id === item.revision.producedBy?.taskId)?.outcome;
+      return saved?.outputId === item.dir.at(-1) && saved.revisionId === item.revision.id ? saved.tldr ?? '' : '';
+    }});
   const orgLinks = functionKeys.map(fn => '<a class="org-link" href="#org/' + encodeURIComponent(fn) +
     '"><span class="dot" aria-hidden="true"></span>' + functionName(fn) + '</a>').join('');
   // Preserve reporting relationships in team pages, including cross-team human
