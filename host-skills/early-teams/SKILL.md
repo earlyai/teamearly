@@ -84,14 +84,18 @@ A supplied task or completed/skipped tour does not suppress education; global St
 After hiring, continue through [the first-task flow](first-task.md).
 At review, integrate reusable corrections into the existing workflow-save proposal and ask once.
 Use verified dashboard links; coaching never replaces required delivery, review or authorization.
+**Seen on the web.** When `workspace` returns `active.webUrl`, that address, exactly as returned, is the company's dashboard. This wins over every
+instruction that names `dashboard/index.html`, a route in it or a verified local dashboard: never make, open or link one, and add no path to the address. Its folder is private:
+never show or link it or a record in it. The dashboard has a task and its approved summary, **never a result's files or text**: don't say or imply that they are there.
+Show a saved result in the conversation, and whenever you report or resume one, approved or not, link its files from `filesOnThisComputer` (no other file), saying that they are on this computer.
 Look up coach answers and other internal checks without announcing them; show the user only the result.
 
 ## Select the company
 
 For adding, joining or switching independent companies, follow [Manage companies](companies.md).
 An explicit company ID in a fresh-session prompt takes precedence over the saved default.
-Resolve it before loading company knowledge or a persona. Adding/joining is local only;
-never synchronize it to the currently signed-in Early team automatically.
+Resolve it before loading company knowledge or a persona. Joining, and adding outside
+[Create a company in Early](early-create.md), is local only; never synchronize it to the currently signed-in Early team automatically.
 
 
 Keep the confirmed absolute workspace path and company ID in this conversation. Pass both on each
@@ -101,7 +105,7 @@ operation; tell the user what company you are using. If no default exists and th
 started, show: **Use TeamEarly to create my company. Ask me before saving.** Also offer to
 select an existing workspace. If the default is invalid, report the error and ask for the path.
 Do not write in response to a request for help or a preview. After confirmed company creation,
-give the verified company dashboard link and deliver `company-guidance` using `company-created`
+deliver `company-guidance`, with its [dashboard link](companies.md#create), using `company-created`
 from [Milestone education](coach.md#milestone-education-teach-after-creation), ending with the ask in
 [Company knowledge first](company-onboard.md#company-knowledge-first). Before any hire or task, check the same rule. If onboarding was requested before setup, explain that a workspace must be created or
 selected first; preserve any supplied sources for the next step.
@@ -121,7 +125,7 @@ For `WRITE_BLOCKED`, `WORKSPACE_LOCKED`, or a save whose dashboard wasn't refres
 | create-company | Follow [Manage companies: Create](companies.md#create). |
 | rename-company | Show the current and new name, then save the new name with rename-company after approval. The company ID and records stay the same. With `storage: "backend"`, follow [Company in Early](early-company.md). |
 | company-workspace | workspace shows the active path and default; workspace-use selects for this conversation; workspace-set-default saves a future default. Use workspace-timezone to view or preview the reporting time zone for that workspace. Save a reviewed time zone with its review token and `--confirm`. For an explicit migration request, follow [Organization layout](organization-layout.md). Changes need confirmation. |
-| dashboard | On refresh, check [Workflow classification](workflow-migration.md) and its hidden-workflow records without blocking the dashboard. Show the selected workspace's dashboard/index.html if it exists. If missing or the user requests a refresh, preview the generated dashboard and team indexes and use refresh-dashboard after approval. Every refresh, including refreshes after workspace saves, checks the published manifest via GitHub CLI with a bounded timeout. If unavailable, the dashboard reports that the check failed instead of displaying a cached version as current. |
+| dashboard | With `active.webUrl`, reply with that link only; there is nothing to refresh. Otherwise: On refresh, check [Workflow classification](workflow-migration.md) and its hidden-workflow records without blocking the dashboard. Show the selected workspace's dashboard/index.html if it exists. If missing or the user requests a refresh, preview the generated dashboard and team indexes and use refresh-dashboard after approval. Every refresh, including refreshes after workspace saves, checks the published manifest via GitHub CLI with a bounded timeout. If unavailable, the dashboard reports that the check failed instead of displaying a cached version as current. |
 | company-onboard | Review, add or refresh company knowledge. Follow [Onboard company context](company-onboard.md). Route an existing department to `department onboard`. |
 | department | View, create, update (including renaming its head seat), onboard or join a company function. Follow [Departments](department.md). |
 | hire-employee | First follow [Decide who should do the work](route-work.md). Read the org and show existing coverage and matching Talent pool roles (`talent-pool-roles`) before proposing placement. If no Talent pool role fits, offer a company role saved only in this workspace. Follow [Choose and preview a hire](hire-employee.md). |

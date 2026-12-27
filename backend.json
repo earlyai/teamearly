@@ -5,5 +5,11 @@
   "productionMarketplaces": [],
   "mcpUrls": {
     "production": "https://api.startearly.ai/mcp"
+  },
+  "webUrls": {
+    "production": "https://app.teamearly.ai"
+  },
+  "startsInEarly": {
+    "production": false
   }
 }

@@ -26,17 +26,34 @@ export function storageFor(env = process.env) {
  */
 export const worksDirectly = (env = process.env) => env.EARLY_TEAMS_DIRECT === '1';
 
-/** Whether Early holds the records of this company, and the folder is only this computer's copy of them. */
-export const keptInEarly = company => worksDirectly() && company.openedFromEarly === true && Boolean(company.earlyCompanyId);
+/**
+ * Whether Early holds the records of this company, and the folder is only this computer's copy of them. A company
+ * created in Early always does (`savesDirectly`, on every computer that opens it); one that was moved, with the switch.
+ */
+export const keptInEarly = company => company.openedFromEarly === true && Boolean(company.earlyCompanyId) && (company.savesDirectly === true || worksDirectly());
+
+/**
+ * The owner of a company created in Early has an ID that follows from the company's, so two runs that save the owner at
+ * once can't make two. It also tells, on every computer and for good, that a company was created there and not moved.
+ */
+export const ownerIdFor = earlyCompanyId => 'human_' + earlyCompanyId;
+export const createdInEarly = (earlyCompanyId, personIds) => personIds.includes(ownerIdFor(earlyCompanyId));
+
+/** Whether the company is seen on the web only: no dashboard or team pages are made for it on this computer. */
+export const seenOnWeb = company => company.savesDirectly === true && keptInEarly(company);
+
+/** `startsInEarly` in backend.json says, for each channel, whether a new company is created in Early; EARLY_TEAMS_STARTS_IN_EARLY=0 or 1 is for tests. */
+const startsIn = (settings, channel, env) => ['0', '1'].includes(env.EARLY_TEAMS_STARTS_IN_EARLY) ? env.EARLY_TEAMS_STARTS_IN_EARLY === '1' : settings.startsInEarly[channel];
 
 /** Reads and validates backend.json next to the plugin's bin folder. */
 export function readBackendSettings(pluginRoot) {
   const settings = JSON.parse(fs.readFileSync(new URL('backend.json', pluginRoot), 'utf8'));
   const valid = settings && typeof settings.serverName === 'string' && typeof settings.clientId === 'string' &&
     Number.isInteger(settings.callbackPort) && Array.isArray(settings.productionMarketplaces) &&
-    // The public teamearly build carries no QA address: it connects to production only.
+    // The public teamearly build carries no QA address: it connects to production only. A web address has no path, not even a slash.
     [...CHANNELS].every((channel) => (channel === 'qa' && settings.mcpUrls?.qa === undefined) ||
-      /^https:\/\/[^\s]+\/mcp$/.test(settings.mcpUrls?.[channel] ?? ''));
+      (/^https:\/\/[^\s]+\/mcp$/.test(settings.mcpUrls?.[channel] ?? '') && /^https:\/\/[^\s/]+$/.test(settings.webUrls?.[channel] ?? '') &&
+        typeof settings.startsInEarly?.[channel] === 'boolean'));
   if (!valid) throw new Error('backend.json is missing or invalid');
   return settings;
 }
@@ -74,11 +91,12 @@ export function backendConnection(pluginRoot, env = process.env) {
   const name = settings.serverName;
   const port = String(settings.callbackPort);
   return {
-    channel, serverName: name, mcpUrl, clientId: settings.clientId, callbackPort: settings.callbackPort,
+    // Where a company in Early is seen on the web; the same for every company.
+    channel, webUrl: settings.webUrls[channel], serverName: name, mcpUrl, clientId: settings.clientId, callbackPort: settings.callbackPort,
     tools: { whoami: 'whoami', signOut: 'sign_out' },
     ...(signInRequired ? { signInRequired } : {}),
     ...(storage === 'backend'
-      ? { storage, companyTools: { getCompany: 'get_company', updateCompany: 'update_company' } }
+      ? { storage, ...(startsIn(settings, channel, env) ? { startsInEarly: true } : {}), companyTools: { getCompany: 'get_company', updateCompany: 'update_company' } }
       : {}),
     claude: {
       get: ['claude', 'mcp', 'get', name],

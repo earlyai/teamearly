@@ -3,6 +3,10 @@
 **Not for a company that Early keeps:** when `workspace` returns `active.savesInEarly: true`, follow
 [Work directly in Early](early-direct.md) instead of this file.
 
+**Not for a company the user keeps only on this computer:** when `workspace` returns `active.onlyHere: true`, always work as step 1 says for
+signed out. At sign-in too, make no Early call about it, send and link nothing, and never offer to connect it. Only when the user asks to have it in
+Early, follow [Move a company to Early](migrate.md).
+
 Brief synchronization is an explicit full-context operation: pass `full:true` to
 `read-context` for the exact assembled text and its Early link. Normal session
 reads omit that flag and return the index only. Importing a brief splits it into
@@ -177,7 +181,9 @@ named no company: nothing was read or saved; make it once more with the ID.
    that reports now use <zone>. If `update_company` fails because the sign-in expired, save locally
    only; on any other error, show it and change nothing.
 7. **create-company.** When signed in, call `get_company` (with `ifExists: true`) before creating
-   anything. Everything the user does next reaches Early, so connect the company right away:
+   anything. Everything the user does next reaches Early, so connect the company right away.
+   **With `startsInEarly: true` in `--backend`,** follow [Create a company in Early](early-create.md), which uses this step only for archived companies, the definition of a
+   placeholder and a team that has a company; where this step then creates a workspace for a company the team already has, preview and save it with `existing`: Early's `id`:
    - **No company yet** (`company: null`). With `archivedCompanies`, look at the entries with
      `ownedByYou: true`. For one, before anything else ask once "<archived name> was archived. Bring
      it back, or start a new company?" For several, ask once "Your team has archived companies:
@@ -237,7 +243,8 @@ named no company: nothing was read or saved; make it once more with the ID.
      step as sign-in does for a linked workspace (which also links the user to their person in
      Early and runs its owner steps, link-owner included), following
      [Bring the company in step](early-company-sync.md).
-   A returned `welcome` still opens the reply, word for word (Welcome first in the main skill).
+   A returned `welcome` still opens the reply, word for word (Welcome first in the main skill). The company is in Early now, so the
+   greeting links to `webUrl`, as [Manage companies: Create](companies.md#create) says.
    **Update needed.** When a save or an upload is refused with `update_required`, the team now saves this company directly in
    Early, and this TeamEarly can't. Nothing was sent, and the change stays on this computer. Never send it again another way. Say once
    "Your team's company needs a newer TeamEarly before this can be saved for the team." and offer the **update** workflow.

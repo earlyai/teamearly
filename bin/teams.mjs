@@ -24,7 +24,8 @@ import { configureDepartmentStorage, departmentKnowledgeStorage, departmentStora
 import { departmentBriefPath, departments, leadershipSeat, withHierarchy, migrateOrganization, organizationPaths, refreshTeamReadmes } from './organization.mjs';
 import { absolute, blockedFolder, digest, id, json, key, newFolder, readConfig, replaceFile, requireThat, saveCount, store, text } from './store.mjs';
 import { aiNameClash, aiNameKey, configurePersona, currentPersona, companyWorkflows, dashboardWorkflowIds, leftoverOnboardingIds, onboardingStarter, pendingWorkflowRecords, PersonaConfigError, personaBaseline, personaRepository, personaView, showsNewHire, showsOnboard, leaderOpening, workflowIndex, workflowSummary } from './persona-config.mjs';
-import { backendConnection, keptInEarly, worksDirectly } from './backend.mjs';
+import { backendConnection, createdInEarly, keptInEarly, seenOnWeb } from './backend.mjs';
+import { createCall, finishInEarly } from './create-in-early.mjs';
 import { NEW_ID, OLD_ID, pluginId } from './plugin-id.mjs';
 import { forgetSignIn, recordSignIn, requireSignIn } from './sign-in-gate.mjs';
 import { BRIEF_MAX_BYTES, briefCategoriesProblem, knowledgeCategoriesProblem, knowledgeStorageLabelProblem, normalizedName, outcomeStorageProblem, DEPARTMENT_NAME_MAX_LENGTH, DEPARTMENT_PURPOSE_MAX_LENGTH, EMPLOYEE_NAME_MAX_LENGTH, EMPLOYEE_RESPONSIBILITIES_MAX_LENGTH, EMPLOYEE_ROLE_MAX_LENGTH, HEAD_TITLE_MAX_LENGTH, PERSON_NAME_MAX_LENGTH, PERSON_TITLE_MAX_LENGTH, DOCUMENT_CONTENT_MAX_LENGTH as EARLY_DOCUMENT_MAX_LENGTH, DOCUMENT_EVENT_BATCH_MAX, WORKFLOW_SUMMARY_MAX_LENGTH, departmentProblem, documentEventProblem, documentProblem, employeeProblem, generatedHeadTitle, headProblem, lineProblem, personProblem, refuse, textProblem, topicLineProblem } from './early-limits.mjs';
@@ -45,10 +46,10 @@ import { embedLegacyReportImages, legacyOutcomeFile } from './outcome-exports.mj
 import { isWorkingOutput } from './output-kind.mjs';
 import { outcomeSummaryFields, outcomeSummaryNeeded } from './outcome-summary.mjs';
 import { backfillOutcome, withBackfilledOutcome } from './outcome-backfill.mjs';
-import { newOutcomeLocation, outcomeLocationPreview, outcomePlacement, placeOutcomes, withoutPaths } from './outcomes-folder.mjs';
+import { newOutcomeLocation, outcomeLocationPreview, outcomePlacement, placeOutcomes, resultFiles, withoutPaths } from './outcomes-folder.mjs';
 
 const operations = {
-  company: '{action:list|add|join|use|open, selector? (company ID or unique name), path? (absolute), name?, ownerName?, timeZone?, makeDefault?, replacePath?, reviewToken? (add: from its preview)} manage local companies; list gives the earlyCompanyId of each company (null when not linked). add/join/use preview first, save with --confirm. use affects new sessions only; open returns a dashboard URL or personal launcher',
+  company: '{action:list|add|join|use|open, selector? (company ID or unique name), path? (absolute), name?, ownerName?, timeZone?, makeDefault?, replacePath?, reviewToken? (add: from its preview)} manage local companies; list gives the earlyCompanyId of each company (null when not linked). add/join/use preview first, save with --confirm. use affects new sessions only; open returns a dashboard URL or personal launcher. When --backend gives startsInEarly: true, add takes no path and creates the company in Early. With --confirm it also takes account (the signed-in email from whoami; required with companyId), oneMore? (true: one more company, for an Early admin), replacesCompanyId?, companyId? (the id of the company once Early has it) and token? (never shown; pass the data with --data -), and returns {status: needs-early or needs-access, call}: make that call and run the same command again with its id as companyId, or its token. Safe to run again after an interruption. saved returns {company, workspace, owner, call (link_person, made next), webUrl}. There, only local: true (the user asked for a company kept only on this computer) or existing (the id of a company the team already has in Early, which get_company returns without migratedAt; the new company here is linked to it) adds one in a folder, with path',
   'repair-meeting': '{meetingId,expectedRevision,hireId,playbookId,processedDate,timezone,provenance} explicitly confirmed historical attribution, not analysis approval',
   'save-meeting': '{intent:"analysis"|"metadata", meetingId?, expectedRevision?, meeting:{sourceKey, authority, metadata?|crm?, taskId?, stepId?, contributorId?, analysis}} analysis always requires attribution, even for unchanged findings',
   'meeting-workflow': 'Read the company meeting workflow mode and categories, with createdAt, createdBy, updatedBy and changedAt (as people-sync-state lists them; null while not configured), sha256 (of JSON [mode, [[id, label, functionKey or ""], ...]]; null while not configured), early (the Early revision it last matched, or null) and unsendable (why Early would refuse them) when that applies',
@@ -75,7 +76,7 @@ const operations = {
   'refresh-from-early': '{token? (from begin_company_access; never shown; pass the data with --data -), keep?, accept?} brings this computer\'s private copy of a moved company in step with Early, which holds its records: it never merges. Only before the first refresh of a company that was kept in step by the sync does it send what changed here and is not in Early yet: {status: choose, differs} means nothing changed because these changed on both sides (ask, then pass keep: early or folder), and {status: unsent, unsent} that Early did not take these (fix them, or pass accept: true to have Early\'s version replace them). Without a token it returns {status: needs-access, call: {tool, arguments}} (the Early tool to call first, exactly as given). Returns {status, updated (how many records changed), differs: [{kind, name, id, reason}] (not the same as in Early yet; tried again next time), earlier?: [{operation, status}] (changes whose answer from Early had got lost: saved, with their files now here too, not-saved, or unknown: still not answered, tried again next time), listing?: [{name, visible, status, reason?}] (outcomes hidden or added back with the dashboard\'s buttons, now saved in Early, not-saved, unknown: not answered yet, settled next time, or replaced: a teammate has since chosen the opposite, which stays)}. status: refreshed or current (nothing had changed). Not in use yet: refused unless the switch for working directly with Early is on',
   'migrate-context': '{scope:company|department, functionKey?, actorId?, reviewToken?} preview splitting existing context without changing its text; commit with reviewToken and --confirm',
   'preview-context': '{scope, functionKey?, edits:[{after}|{before,after}|{before,delete:true}]} preview exact edits',
-  'open-from-early': '{companyId (the id from get_company), account? (the signed-in email from whoami), owner? (only after choose-owner: the ID of the person the user named), path? (absolute; a new private folder, else TeamEarly/<name> in the user\'s Documents folder), language? (he), token? (from begin_company_access; never shown; pass the data with --data -)} opens a company that is kept in Early (get_company returns migratedAt) on a computer that does not have it; takes no --workspace. Creates nothing in Early. {status: needs-access, call}: make that call and run this again with its token, which then also works as the company\'s access. {status: choose-owner, owner (their name in Early), people}: nothing was opened, because Early\'s records don\'t tell which person the owner is; ask, then run it again with owner. {status: opened, workspace, company: {id, name}, person: {person, name} (who the account is) or null, people? (while person is null: those without an account), differs} also makes it the default when it is the first company here. already-open: it is on this computer, in workspace',
+  'open-from-early': '{companyId (the id from get_company), account? (the signed-in email from whoami), owner? (only after choose-owner: the ID of the person the user named), path? (absolute; a new private folder, else TeamEarly/<name> in the user\'s Documents folder), language? (he), token? (from begin_company_access; never shown; pass the data with --data -)} opens a company that is kept in Early (get_company returns migratedAt) on a computer that does not have it; takes no --workspace. Creates nothing in Early. {status: needs-access, call}: make that call and run this again with its token, which then also works as the company\'s access. {status: choose-owner, owner (their name in Early), people}: nothing was opened, because Early\'s records don\'t tell which person the owner is; ask, then run it again with owner. {status: unfinished, company: {name}, owner, yours}: creating it stopped before its owner was saved, and nothing was opened; when yours is true, company add with its id as companyId finishes it. {status: opened, workspace, company: {id, name}, person: {person, name} (who the account is) or null, people? (while person is null: those without an account), differs} also makes it the default when it is the first company here. already-open: it is on this computer, in workspace',
   'save-context': '{scope, functionKey?, edits, reviewToken} save the explicitly approved preview',
   'import-context': '{scope:company|department, functionKey?, content, earlyRevision, sha256 (Early\'s, of content), reviewToken?} preview replacing the company or department brief with Early\'s revision; save the reviewed preview with --confirm',
   'mark-context-synced': '{scope:company|department, functionKey?, earlyRevision, sha256, earlySha256} record that the company or department brief matches that Early revision (sha256 of the current brief and Early\'s sha256 for that revision, which must be equal)',
@@ -129,7 +130,7 @@ const operations = {
   'save-output': '{taskId, stepId, contributorId, functionKey, categoryKey, title (one line of up to 300 characters), content?, link? (an https address where this revision lives; content, link or both), files?:[{name,base64}] (with content only; names prefixed vN-, link relative to the revision), outputId?, outputKind (required for a new output): deliverable|working, meetingRef?:{meetingId,revision}, group? and name? (a new deliverable\'s Outcomes folder: group such as messaging or campaigns/Q1Launch, default the category; name: 1 to 3 words summing it up, such as MarketLeaders; default the first 3 words of the title)}; returns taskCompletedNow, stillNeeded and outcomeSummaryNeeded as complete-step does. On an open task, a new revision clears an approved outcome summary (the approved deliverable it points to stays), so it is drafted and approved again; the result then has outcomeSummaryCleared: true',
   'complete-step': '{taskId, stepId, contributorId, note, reviewed?:[{outputId,revisionId}]}; taskCompletedNow when it completed the task, which then records completedAt and completedBy (this contributor); a task completes only once its outcome summary is approved, so this is false while it has none; stillNeeded lists the steps and approvals still left and outcomeSummary (true while no outcome summary is approved; null once complete); outcomeSummaryNeeded is true once every step is done and no outcome summary is approved (draft one and ask the owner to approve it, which completes the task)',
   'approve-output': '{taskId, outputId, revisionId, approverId (any recorded human who approved), approvedUse}; for the current approved revision of an outcome, places its files in Outcomes again (re-approval, which restores edited or removed files) and returns reapproved; taskCompletedNow when it completed the task, which then records completedAt and completedBy (this approver); stillNeeded and outcomeSummaryNeeded as for complete-step',
-  'resume-task': '{taskId} reconstruct saved task context; task.outcome holds the approved deliverable\'s outputId and revisionId and, once approved, the outcome summary; task.outcomeUrls its outcome URLs; outcomeSummaryNeeded is true when every step is done and no summary is approved (an older task may be complete without one); readiness (null once complete) lists pendingSteps, pendingApprovals [{outputId, revisionId, title, link?}] and pullRequests (GitHub pull request addresses its brief, outputs and step notes name)',
+  'resume-task': '{taskId} reconstruct saved task context; task.outcome holds the approved deliverable\'s outputId and revisionId and, once approved, the outcome summary; task.outcomeUrls its outcome URLs; outcomeSummaryNeeded is true when every step is done and no summary is approved (an older task may be complete without one); readiness (null once complete) lists pendingSteps, pendingApprovals [{outputId, revisionId, title, link?}] and pullRequests (GitHub pull request addresses its brief, outputs and step notes name). For a company seen on the web, this and every operation that saves a result or finishes a task also return filesOnThisComputer {note, results:[{outputId, title, approved, files:[{name, label?, link} or {name, unavailable}]}]}: the files of the task\'s latest results, which are never in the dashboard',
   'preview-close-task': '{taskId} reads only. What closing this task would record: {taskId, title, ownerId, pendingSteps [{stepId, title, contributorId, kind, dependsOn, reviewed? (review steps: the revisions closing records as reviewed)}], pendingApprovals, pullRequests}',
   'close-task': '{taskId, closedBy (the task owner), steps:[{stepId, note (how it was done, such as a merged pull request), reviewed? (review steps: exactly as preview-close-task listed)}]} with --confirm, once the owner said each listed step is done. Records every unfinished step as done by the owner, then completes the task once no deliverable still needs approval and its outcome summary is approved. Never approves a deliverable: ask for approve-output for each of stillNeeded.approvals. Returns {taskId, recorded, taskCompletedNow, stillNeeded, outcomeSummaryNeeded}',
   'preview-outcome-backfill': '{taskIds?} one-time backfill preview: each completed task with an approved deliverable and no outcome summary, with the summary it would get, copied from its records (TL;DR: the latest approved deliverable\'s title; summary: a "Backfilled from the approved outcome of <date>" line, the deliverables\' titles and approved-use notes; its URLs and files, its category: the latest approved deliverable\'s), its original approver, approval time and drafter; a backfilled summary without a category gets only its category; and each task left out, with why. Writes nothing',
@@ -415,6 +416,9 @@ function openWorkspace(value) {
   Object.assign(data, organizationPaths(company.schemaVersion));
   key(company.id, 'company ID');
   text(company.name, 'Company name');
+  // Opened by an older TeamEarly, which did not note that this company was created in Early and has to be saved there.
+  if (company.openedFromEarly && !company.savesDirectly && data.isFile(data.orgPath) &&
+    createdInEarly(company.earlyCompanyId,data.load(data.orgPath).humans.map(person=>person.id))) company.savesDirectly = true;
   return { data, company };
 }
 
@@ -845,6 +849,8 @@ function checkedRevision(data, entry, revisionId, {metadataOnly=false,allowUnava
 }
 
 function refreshDashboard(data, company, crmSnapshots = [], preview = false, afterSave = false) {
+  // Its team sees this company on the web, so no page is made here. Approved outcomes still get their files, which Early doesn't keep.
+  if (seenOnWeb(company)) return { webUrl: webAddress(company), ...(preview ? {} : { outcomes: placedOutcomes(data, company), ...workflowsToRecord(data) }) };
   let published;
   {
     try {
@@ -879,26 +885,51 @@ function refreshDashboard(data, company, crmSnapshots = [], preview = false, aft
       ...(dashboardNotice ? {dashboardNotice} : {})};
   }
   // Place approved outcomes first, so the dashboard rendered next shows the result.
-  let outcomes;
-  if (!preview) {
-    try { outcomes = data.withRecoverableLock(['outcomes-placement.lock'], () => placeOutcomes(data, company)); }
-    catch (error) { outcomes = {placed:[],pending:[],conflicts:[],notConnected:[],skipped:[],warning:'Outcomes were not placed this time: ' + withoutPaths(error.message)}; }
-  }
+  const outcomes = preview ? undefined : placedOutcomes(data, company);
   const result = renderDashboard(data,company,published,crmSnapshots,preview);
   if (outcomes) result.outcomes = outcomes;
-  if (!preview) {
-    // Offer to record what the lists only hide; the dashboard itself already looks the same either way.
-    // Only counts here; workflow-cleanup previews each change when it runs.
-    try {
-      const count = pendingWorkflowCount(data);
-      if (count) result.workflowCleanup = {count,command:'workflow-cleanup'};
-    } catch (error) {
-      // The offer is optional: a refresh never fails for it, but says why it could not check.
-      result.workflowCleanup = {error:'Could not check for hidden workflows to record: ' + error.message};
-      process.stderr.write(result.workflowCleanup.error + '\n');
-    }
+  return preview ? result : Object.assign(result, workflowsToRecord(data));
+}
+
+/** Where a company created in Early is seen; undefined for every other company. */
+const webAddress = company => seenOnWeb(company) ? backendConnection(new URL('../', import.meta.url)).webUrl : undefined;
+
+function placedOutcomes(data, company) {
+  try { return data.withRecoverableLock(['outcomes-placement.lock'], () => placeOutcomes(data, company)); }
+  catch (error) { return {placed:[],pending:[],conflicts:[],notConnected:[],skipped:[],warning:'Outcomes were not placed this time: ' + withoutPaths(error.message)}; }
+}
+
+/** The operations that end in a reply about a task's results. */
+const showsResults = new Set(['save-output', 'approve-output', 'complete-step', 'close-task', 'save-outcome-summary', 'resume-task']);
+const RESULT_FILES_NOTE = 'The dashboard has the task and its approved summary, never these files or their text. Give the user these links and say that the files are on this computer.';
+
+/** For a company seen on the web: the files of a task's latest results, which only this computer can open. */
+function filesOnThisComputer(data, company, taskId) {
+  if (!seenOnWeb(company)) return {};
+  const latest = new Map(data.load(taskPath(taskId)).steps.flatMap(step => step.produced).map(({ outputId, revisionId }) => [outputId, revisionId]));
+  const results = [...latest].flatMap(([outputId, revisionId]) => {
+    const entry = localOutput(data, outputId), revision = entry?.record.revisions?.find(item => item.id === revisionId);
+    if (!revision) return [];
+    let files;
+    // The change is already saved, so a file that can't be read never makes the command fail.
+    try { files = resultFiles(data, entry, company.id, revision); }
+    catch (error) { return [{ outputId, title: entry.record.title, approved: Boolean(revision.approval), files: [], problem: withoutPaths(error.message) }]; }
+    return files.length ? [{ outputId, title: entry.record.title, approved: Boolean(revision.approval), files }] : [];
+  });
+  return results.length ? { filesOnThisComputer: { note: RESULT_FILES_NOTE, results } } : {};
+}
+
+/** The offer to record what the lists only hide. It only counts; workflow-cleanup previews each change when it runs. */
+function workflowsToRecord(data) {
+  try {
+    const count = pendingWorkflowCount(data);
+    return count ? {workflowCleanup:{count,command:'workflow-cleanup'}} : {};
+  } catch (error) {
+    // The offer is optional: a refresh never fails for it, but says why it could not check.
+    const workflowCleanup = {error:'Could not check for hidden workflows to record: ' + error.message};
+    process.stderr.write(workflowCleanup.error + '\n');
+    return {workflowCleanup};
   }
-  return result;
 }
 
 /** How many workflow-cleanup changes are pending, without previewing them. */
@@ -1353,12 +1384,33 @@ function closingPlan(data, task) {
   return order;
 }
 
+const startsInEarly = () => backendConnection(new URL('../', import.meta.url)).startsInEarly === true;
+
+/** A new, empty company with its owner, checked but not saved. */
+function newCompany(args, ownerId = id('human')) {
+  const at = now();
+  const timeZone = args.timeZone === undefined
+    ? normalizeWorkspaceTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? 'UTC'
+    : normalizeWorkspaceTimeZone(args.timeZone);
+  requireThat(timeZone, 'Use a valid IANA workspace time zone');
+  // A zone the user chose counts as set; one detected from this machine does not.
+  const company = stampRecord({ id: id('company'), name: companyName(args.name), schemaVersion: 2, timeZone,
+    ...(args.timeZone === undefined ? {} : { timeZoneSetAt: at }), ...(args.local === true ? { onlyHere: true } : {}),
+    ...(args.existing === undefined ? {} : { earlyCompanyId: key(args.existing,'existing') }) },null,at);
+  refuse(lineProblem(text(args.ownerName, 'Human owner'), 'The owner\'s name', PERSON_NAME_MAX_LENGTH));
+  const owner = stampRecord({ id: ownerId, name: text(args.ownerName, 'Human owner') },null,at,undefined,ownerId);
+  const org = withHierarchy({ ownerId: owner.id, humans: [owner], teams: [], positions: [], hires: [] });
+  stampRecord(org.positions[0],null,at);
+  return { company, owner, org };
+}
+
 function execute(command, args, options, locked = false) {
   // EARLY_TEAMS_CONFIG moves the saved default elsewhere, for tests that must never see a real one.
   const config = process.env.EARLY_TEAMS_CONFIG || path.join(os.homedir(), '.config', 'early-teams', 'config.json');
   if(command==='company') return companyOperation(args,{config,confirmed:options.confirm===true,openWorkspace,personNamed,personWithId,
     continuesIn:(root,companyId)=>movedTo(readMigration(migrationFile(config,root,companyId))),
-    createCompany:(payload,workspace)=>execute('create-company',payload,{...options,workspace,reviewed:true})});
+    createCompany:(payload,workspace)=>execute('create-company',payload,{...options,workspace,reviewed:true}),
+    webUrl:webAddress,startsInEarly:startsInEarly(),checkNew:newCompany,addInEarly:payload=>createInEarly(payload,options,config)});
   const selection = options.workspace;
   const pinnedId = options['company-id'];
   const checked = (value) => openWorkspace(value);
@@ -1394,29 +1446,18 @@ function execute(command, args, options, locked = false) {
       const previousWorkspace = previousWorkspaceOf(data.root,company.id);
       const continuesIn = movedTo(readMigration(migrationFile(config,data.root,company.id)));
       const previousId = previousWorkspace && JSON.parse(store(previousWorkspace).read(['company.json'],true) ?? '{}').id;
-      result.active = { path: data.root, company, ...(previousWorkspace ? {previousWorkspace} : {}), ...(previousId && previousId !== company.id ? {previousCompanyId:previousId} : {}), ...(continuesIn ? {continuesIn} : {}), ...(keptInEarly(company) ? {savesInEarly:true} : {}), createdAt: authorshipOf(company.recordMetadata).createdAt,
+      result.active = { path: data.root, company, ...(previousWorkspace ? {previousWorkspace} : {}), ...(previousId && previousId !== company.id ? {previousCompanyId:previousId} : {}), ...(continuesIn ? {continuesIn} : {}), ...(keptInEarly(company) ? {savesInEarly:true} : {}), ...(seenOnWeb(company) ? {webUrl:webAddress(company)} : {}), ...(company.onlyHere ? {onlyHere:true} : {}), createdAt: authorshipOf(company.recordMetadata).createdAt,
         sessionHumanId: sessionHumanId(config, company.id, () => data.load(data.orgPath).humans) };
     }
     return result;
   }
   if (command === 'create-company') {
-    const at = now();
-    const timeZone = args.timeZone === undefined
-      ? normalizeWorkspaceTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? 'UTC'
-      : normalizeWorkspaceTimeZone(args.timeZone);
-    requireThat(timeZone, 'Use a valid IANA workspace time zone');
-    // A zone the user chose counts as set; one detected from this machine does not.
-    const company = stampRecord({ id: id('company'), name: companyName(args.name), schemaVersion: 2, timeZone,
-      ...(args.timeZone === undefined ? {} : { timeZoneSetAt: at }) },null,at);
-    refuse(lineProblem(text(args.ownerName, 'Human owner'), 'The owner\'s name', PERSON_NAME_MAX_LENGTH));
-    const ownerId = id('human');
-    const owner = stampRecord({ id: ownerId, name: text(args.ownerName, 'Human owner') },null,at,undefined,ownerId);
-    const org = withHierarchy({ ownerId: owner.id, humans: [owner], teams: [], positions: [], hires: [] });
-    stampRecord(org.positions[0],null,at);
+    requireThat(options.reviewed === true || args.local === true || args.existing !== undefined || !startsInEarly(), 'New companies are created in Early, with company add. Nothing was created');
+    const { company, owner, org } = newCompany(args);
     if (args.makeDefault === true) readConfig(config);
     // The company operation has checked its own preview, folder included.
     if (options.reviewed !== true) {
-      const reviewToken = companyReviewToken({...args, path: null});
+      const reviewToken = companyReviewToken({...args, path: null, where: args.local ? 'here' : args.existing ? 'existing ' + args.existing : undefined});
       if (options.confirm !== true) return { status: 'preview', name: company.name, ownerName: owner.name, workspace: absolute(selection), reviewToken, next: COMPANY_PREVIEW_NEXT };
       requireReviewedCompany(args, reviewToken);
     }
@@ -2472,6 +2513,7 @@ function execute(command, args, options, locked = false) {
         : args.earlyCompanyId === undefined ? company.earlyCompanyId : args.earlyCompanyId;
       requireThat(earlyCompanyId === undefined || (typeof earlyCompanyId === 'string' &&
         /^[A-Za-z0-9-]{1,64}$/.test(earlyCompanyId)), 'Invalid earlyCompanyId');
+      requireThat(!company.onlyHere || earlyCompanyId === undefined, company.name + ' is kept only on this computer, as its owner asked. To have it in Early, move it with migrate');
       requireThat(unlink || company.earlyCompanyId === undefined || earlyCompanyId === company.earlyCompanyId,
         'This workspace is linked to a different Early company');
       const nameChanged = name !== company.name;
@@ -4097,13 +4139,13 @@ const migrationPost = (state,token,ended = 'Early\'s access for this move has en
 
 /** Brings this computer's private copy of a moved company in step with Early; see refreshCompany. */
 async function refreshFromEarly(args, values) {
-  requireThat(worksDirectly(),'Refreshing from Early is not in use yet');
   requireThat(Object.keys(args).every(name=>['token','keep','accept'].includes(name)),'Refresh from Early takes token, keep and accept');
   requireThat(args.keep === undefined || ['early','folder'].includes(args.keep),'keep must be early or folder');
   requireThat(args.accept === undefined || typeof args.accept === 'boolean','accept must be true or false');
   execute('workspace',{},values); // the workspace and company pin are checked first
   const {company} = openWorkspace(values.workspace);
   requireThat(company.id === values['company-id'],'Pass the confirmed --company-id for this workspace');
+  requireThat(!company.openedFromEarly || keptInEarly(company),'Refreshing from Early is not in use yet for '+company.name);
   requireThat(keptInEarly(company),company.name+' is kept in this folder, not in Early, so there is nothing to refresh');
   const copy = earlyCopy(values);
   if (args.token === undefined) return copy.access();
@@ -4154,15 +4196,18 @@ function approvedAlready(data, args) {
 
 /** What only the sync uses: it would write here what Early did not accept (as link-owner does), or send Early what a refresh brings anyway. */
 const syncOnly = command => /^(?:save-)?import-|^department-import$|^mark-.+-(?:synced|uploaded)$|^upload-|^(?:download|bookkeeping-gaps|team-from-early|link-owner)$/.test(command);
+const SENDS = /^upload-/;
 function refuseSync(command, values) {
-  if (!worksDirectly() || !values.workspace || !syncOnly(command)) return;
+  // Without a company there, the command itself says what is wrong.
+  if (!values.workspace || !syncOnly(command) || !fs.existsSync(path.join(values.workspace,...companyPath))) return;
   const {company} = openWorkspace(values.workspace);
+  requireThat(!(company.onlyHere && SENDS.test(command)),company.name+' is kept only on this computer, as its owner asked, so nothing was sent. To have it in Early, move it with migrate');
   requireThat(!keptInEarly(company),company.name+' is kept in Early, so '+command+' is not used for it. refresh-from-early brings in what changed there, and each change is saved in Early by its own command');
 }
 
 /** Whether this operation changes a company kept in Early, so that Early has to accept it before it is saved here. */
 function savesInEarly(command, args, values) {
-  if (!worksDirectly() || !values.workspace || !DIRECT_OPERATIONS.has(command)) return false;
+  if (!values.workspace || !DIRECT_OPERATIONS.has(command)) return false;
   if ((personaOperations.has(command) && personaReadOnly(args)) || departmentPreview(command,args)) return false;
   const {data,company} = openWorkspace(values.workspace);
   // Approving the approved version again only places its files here again.
@@ -4217,12 +4262,55 @@ async function migrateOpen(args, values) {
   const opened = await openCompany({state,companyId:key(args.companyId,'companyId'),folder:args.path,from:workspace,local:company,org:data.load(data.orgPath),accept:args.accept === true,
     config,post,remember:next=>saveMigration(file,next),
     runIn:(folder,companyId)=>(name,input)=>execute(name,input,{...values,workspace:folder,'company-id':companyId})});
-  if (worksDirectly() && opened.status === 'opened') {
+  if (opened.status === 'opened' && keptInEarly(openWorkspace(opened.workspace).company)) {
     // It holds only what just came from Early, so the first refresh has nothing of its own to send.
     const copy = copyFile(config,opened.workspace,opened.company.id);
     saveMigration(copy,{version:1,...readMigration(copy),etags:{}});
   }
   return opened;
+}
+
+/** The access goes on for the copy, which holds only what just came from Early: its first refresh has nothing of its own to send. */
+const openingHere = (config, state, values) => ({
+  prepared:(workspace,company)=>keptInEarly(company) && saveMigration(copyFile(config,workspace,company.id),{version:1,key:state.key,etags:{}}),
+  runIn:(folder,id)=>(name,input)=>execute(name,input,{...values,workspace:folder,'company-id':id})});
+
+/**
+ * Creates a company in Early, after its preview was approved: first the call that creates it, then the one that gives
+ * access to it, then its owner, and only then this computer's private copy; see create-in-early.mjs.
+ */
+function createInEarly(args, values, config) {
+  requireThat(Object.keys(args).every(name=>['action','name','ownerName','timeZone','makeDefault','language','reviewToken','account','oneMore','replacesCompanyId','companyId','token'].includes(name)),
+    'Company add takes name, ownerName, timeZone, makeDefault, language, reviewToken, account, oneMore, replacesCompanyId, companyId and token here');
+  const name = companyName(args.name), {company:{timeZone}} = newCompany(args);
+  if (args.companyId === undefined) {
+    requireThat(args.oneMore === undefined || typeof args.oneMore === 'boolean','oneMore must be true or false');
+    return createCall({name,timeZone,oneMore:args.oneMore === true,replacesCompanyId:args.replacesCompanyId === undefined ? undefined : key(args.replacesCompanyId,'replacesCompanyId')});
+  }
+  const companyId = key(args.companyId,'companyId');
+  requireThat(typeof args.account === 'string' && args.account.trim(),'Pass account, the signed-in email from whoami');
+  const file = migrationFile(config,'open-from-early',companyId), state = readMigration(file);
+  if (args.token === undefined) return refreshAccess({state,companyId,pluginVersion:pluginVersion(),remember:next=>saveMigration(file,next)});
+  return finishInEarly({companyId,name,account:args.account,config,timeZone,makeDefault:args.makeDefault,pluginVersion:pluginVersion(),
+    post:migrationPost(state,args.token,'Early\'s access has ended. Run the same command without a token, make its call and then run it with the new one'),
+    ownerRecords:ownerId=>recordsOfNew(args,ownerId,values),
+    forget:()=>fs.rmSync(file,{force:true}),...openingHere(config,state,values)})
+    .then(({owner,workspace,company})=>({status:'saved',company,workspace,owner:{id:owner.person,name:owner.name},
+      savedDefault:readConfig(config).defaultCompanyId === company.id,
+      call:{tool:'link_person',arguments:{person:owner.person,expectedCompanyId:companyId}},...onboardingHandoff(company.id,'new-company','company-context')}));
+}
+
+/** The records of a new company's owner and first seat, read as every other company's are, from a folder that is removed again. */
+function recordsOfNew(args, ownerId, values) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(),'teamearly-new-'));
+  try {
+    const {company,org} = newCompany(args,ownerId), data = store(folder);
+    data.create(organizationPaths(company.schemaVersion).orgPath,json(org));
+    data.create(companyPath,json(company));
+    const {records,refused} = execute('migrate-records',{},{...values,workspace:folder,'company-id':company.id});
+    requireThat(!refused.length,'Early can\'t save '+refused[0]?.name+': '+refused[0]?.reason);
+    return records.map(({kind,data:fields})=>({kind,data:{...fields,baseRevision:0}}));
+  } finally { fs.rmSync(folder,{recursive:true,force:true}); }
 }
 
 /** Opens a company that is kept in Early on a computer that does not have it; see openFromEarly in migrate-open.mjs. */
@@ -4241,9 +4329,7 @@ async function openHere(args, values) {
     timeZone:normalizeWorkspaceTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? 'UTC',
     post:migrationPost(state,args.token,'Early\'s access has ended. Run the same command without a token, make its call and then run it with the new one'),
     forget:()=>fs.rmSync(file,{force:true}),
-    // The access goes on for the copy, which holds only what just came from Early: its first refresh has nothing of its own to send.
-    prepared:(workspace,id)=>worksDirectly() && saveMigration(copyFile(config,workspace,id),{version:1,key:state.key,etags:{}}),
-    runIn:(folder,id)=>(name,input)=>execute(name,input,{...values,workspace:folder,'company-id':id})});
+    ...openingHere(config,state,values)});
   return opened.status === 'opened' ? {...eligibleWelcome(true,args.language),...opened,...onboardingHandoff(opened.company.id,'existing-company','company-orientation')} : opened;
 }
 
@@ -4921,6 +5007,13 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
             result.dashboardWarning = 'Saved successfully, but the dashboard and team views may be out of date: ' + error.message;
             process.stderr.write(result.dashboardWarning + '\n');
           }
+        }
+        if (showsResults.has(command) && result.status !== 'needs-access') {
+          // Whatever goes wrong here, the change is saved and its result is told.
+          try {
+            const { data, company } = openWorkspace(values.workspace);
+            Object.assign(result, filesOnThisComputer(data, company, args.taskId));
+          } catch (error) { result.filesOnThisComputer = { problem: 'The files of this result could not be listed: ' + withoutPaths(error.message) }; }
         }
         process.stdout.write(json(result));
         return 0;

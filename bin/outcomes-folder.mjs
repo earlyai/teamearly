@@ -346,6 +346,31 @@ export function outcomePlacement(data,entry,companyId,revision) {
     ...(ready ? {} : {reason:manifest.pending ? 'Update in progress; it continues on the next refresh.' : 'Not placed in Outcomes yet.'})};
 }
 
+/**
+ * A result's own files as links that open on this computer: from its Outcomes folder once the approved version is
+ * there, otherwise (a working result, or one that is not approved or placed) as they were saved. One that is not
+ * here is `unavailable`.
+ */
+export function resultFiles(data,entry,companyId,revision) {
+  const working=isWorkingOutput(entry.record,entry.dir[2]);
+  if(!working && revision.approval && revision.id===entry.record.currentApprovedRevisionId) {
+    const placement=outcomePlacement(data,entry,companyId,revision);
+    if(placement.state==='current') {
+      const {target,base,relative}=outcomesTarget(data,entry,companyId);
+      return placement.files.map(({path:shown,label})=>{
+        const parts=shown.split('/'), file=path.join(target.root,...base,...parts.slice(relative.length));
+        return {name:parts.at(-1),...(label?{label}:{}),...(fs.existsSync(file)?{link:pathToFileURL(file).href}:{unavailable:true})};
+      });
+    }
+  }
+  let source;
+  try {source=outputContentStore(data,entry);} catch(error) {if(error.code!=='OUTCOME_STORAGE_UNAVAILABLE') throw error;}
+  const at=name=>[...entry.dir,'revisions',name];
+  const content=revision.artifact && source?.isFile(at(revision.id+'.md')) ? source.read(at(revision.id+'.md')) : '';
+  return placedFiles(revision,revision.id,content).map(({name,source:saved,label})=>({name,...(label?{label}:{}),
+    ...(source?.isFile(at(saved)) ? {link:source.location?.(at(saved)) ?? pathToFileURL(path.join(source.root,...at(saved))).href} : {unavailable:true})}));
+}
+
 function storageLabel(data,entry) {
   try {return outcomeStorageSettings(data,entry.dir[1]).locations.find(v=>v.id===entry.record.storageId)?.label || 'department storage';}
   catch {return 'department storage';}

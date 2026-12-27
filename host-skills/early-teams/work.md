@@ -185,7 +185,8 @@ Preview a plan first for anything else, or when the user asks to see it.
    the result's `outcomes`: in `placed`, link its `link` too; in `skipped`, say restoring was skipped and give its `reason`
    (a newer version is there); otherwise say it is approved (and the task complete, if
    so) but the files are not in Outcomes yet, with its `reason` (or `outcomes.warning`) and the next
-   step. Never make up a file link. To restore an outcome's files when asked, call approve-output on
+   step. Never make up a file link. In a company with `active.webUrl`, link the files in
+   `filesOnThisComputer` instead of the outcome and its `link`, as **Seen on the web** in the main skill says. To restore an outcome's files when asked, call approve-output on
    its current approved revision again; never save a new revision for it. Name any remaining work.
 
    **Before reporting completion** (after the owner approved the outcome summary, below): call
@@ -225,7 +226,7 @@ Preview a plan first for anything else, or when the user asks to see it.
    revision of the same output ID; the approved version stays until the new one is approved. “Make it
    an outcome” for a seen working result saves its content as a new `deliverable` output (approving a
    working output never lists it) on a new task, and approves it in the same turn.
-   Verify the saved revision and return its dashboard and direct local links. For a reusable
+   Verify the saved revision and return its dashboard and direct local links (with `active.webUrl`, those in `filesOnThisComputer`). For a reusable
    method, give a phrase with the actual persona and workflow names to run it again.
    Report failed registration or refresh. Analyze-only and preview-only requests save no deliverable.
 5. In another session, select the same workspace and resume-task with the ID, not a chat link.

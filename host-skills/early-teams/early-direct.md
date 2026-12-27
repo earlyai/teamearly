@@ -69,6 +69,9 @@ team and nothing else has to be sent or checked (a revision of Early's in its re
 **Before an outcome summary or a new version of an outcome**, and when a task is resumed, refresh first, so a teammate's newer work is seen before it is replaced.
 When the summary in the task is no longer the one you drafted from, show the newer one.
 
+**A result's files.** With `active.webUrl`, Early gets the task, its summary and the names of its files, not the files. "Saved for the whole team" never covers them:
+link those in `filesOnThisComputer` and say that they are on this computer. One that is `unavailable` is not on this computer: say so.
+
 **Storage.** A preview of where a department keeps its knowledge or outcomes may return `inEarly`: the place the team uses now. When it differs from
 the new one, name both and say that this changes it for the whole team, in the same question. When it returns `leaves`, say that in the question too.
 
@@ -82,6 +85,7 @@ Never create a workspace for it with `company` or `create-company`: that makes a
 
 1. Run `open-from-early` (no `--workspace`) with `companyId` (the `id` from `get_company`) and `account` (the email from `whoami`). On `already-open`, select that `workspace` and stop here.
 2. On `needs-access`, make its `call` and run the same command again with the `token` too. That token then also works as the access for this company.
+   On `unfinished`, follow **`unfinished`** in [Create a company in Early](early-create.md) and stop here.
    On `choose-owner`, ask once "<owner> owns <company>. Which of these people is that: <names in `people`>?" (without `owner`, "Who owns <company>: …?") and run it again with that person's ID as `owner`.
 3. Select the returned `workspace` with `workspace-use`. A returned `welcome` opens the reply, word for word. When `workspace` returns no `active.savesInEarly` for it, the rest of this file
    doesn't apply: a new teammate is added with `add-person` and `--confirm`; then bring it in step as sign-in does for a linked workspace, following [Bring the company in step](early-company-sync.md).

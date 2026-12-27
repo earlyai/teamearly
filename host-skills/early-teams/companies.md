@@ -1,5 +1,8 @@
 # Manage companies
 
+**The dashboard** of a company is the `webUrl` that `workspace` (`active.webUrl`) or a result gives for it, when there is one. See
+**Seen on the web** in the main skill.
+
 This is local workspace management, not an
 administrative permission grant. Use the bundled `company` operation. The registry
 and personal launcher live beside the current user's config, not in company files.
@@ -8,13 +11,17 @@ Never copy the registry, private company names or local paths into shared dashbo
 | Host command | Utility data | Effect |
 | --- | --- | --- |
 | `company list` | `{action:"list"}` | Show registered companies, availability and the default. |
-| `company create` | `{action:"add",path,name,ownerName,makeDefault?,language?,reviewToken?}` | Create a new, empty company. |
+| `company create` | `{action:"add",path,name,ownerName,makeDefault?,local?,language?,reviewToken?}` | Create a new, empty company. |
 | `company join <path>` | `{action:"join",path,personName?,humanId?,language?}` | Register an existing accessible company; show its dashboard. |
 | `company use <name or ID>` | `{action:"use",selector}` | Set the default for **future** sessions. |
 | `company open <name or ID>` | `{action:"open",selector}` | Open its dashboard without selecting it for this session. |
 | `company open` | `{action:"open"}` | One company: its dashboard. Multiple companies: personal launcher. |
 
 ## Create
+
+**When `--backend` returns `startsInEarly: true`,** follow [Create a company in Early](early-create.md) first: it says which parts of this
+section apply. Only for a company the user explicitly asked to keep on their computer does the rest apply as it is: pass `local: true` in the preview
+and when saving, and skip the paragraph that begins "When signed in".
 
 First preview the create with whatever the user gave, even nothing (`language:"he"` in Hebrew); a result
 may include `welcome` (see Welcome first in the main skill). Ask one short question only for what it
@@ -39,7 +46,9 @@ saving: it checks Early first. With no company yet, after the user's yes it crea
 just before saving; when the team already has one, the user joins it instead. Then
 continue below with that company.
 After saving, reply with only the `company-guidance` answer from [Company knowledge first](company-onboard.md#company-knowledge-first):
-the company name, the verified dashboard link and the company knowledge ask. Never show the folder, owner, company ID, time zone or
+the company name, its dashboard link and the company knowledge ask. **Its dashboard link:** when the company is in
+Early (created there, or the team's), `webUrl` from `--backend`, exactly as returned: add no path, and never link to a file on this
+computer. When it is only on this computer, its verified local dashboard. Never show the folder, owner, company ID, time zone or
 default status, never narrate creating or selecting the company, and never offer hiring or a task. Then follow
 [Continue onboarding](#continue-onboarding) on the `new-company` route. Show any dashboard refresh
 failure separately from successful creation. Do not retry creation if the folder

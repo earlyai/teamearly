@@ -112,7 +112,7 @@ readable for historical tasks. Retired hires are ineligible for configuration.
 ## First-task handoff
 
 Use this response template once, as in [first-task delivery](first-task.md#close-with-the-result-and-how-to-repeat-it). Replace every placeholder
-with the verified result link (for an outcome, its `#outcome/<outputId>` dashboard link), dashboard path, employee name and saved workflow title.
+with the verified result link (for an outcome, its `#outcome/<outputId>` dashboard link; with `active.webUrl`, its file in `filesOnThisComputer`), dashboard path, employee name and saved workflow title.
 Repeat the result link even when it appeared earlier in the conversation.
 
 ```text

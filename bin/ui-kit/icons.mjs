@@ -1,4 +1,5 @@
 // Fluent System Icons, Regular weight (MIT, Microsoft): the TeamEarly design system's one icon pack.
+// License and copyright notice: THIRD_PARTY_NOTICES.md in the plugin folder. Keep it with these drawings.
 // Filled paths drawn in currentColor, no stroke. Each icon keeps one drawing per size it was made for: 12, 16, 20 or 24.
 // Badges, field messages and rule marks use 16. Group headers and notices use 20. 24 is for standalone icons.
 // One meaning per name. An icon never carries meaning alone: it always sits beside a label.

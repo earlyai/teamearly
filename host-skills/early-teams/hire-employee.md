@@ -92,8 +92,8 @@ place the hire in that department, reporting to that head, and go to step 3 (pre
    3. Recommend one ("I recommend option 1.") and ask one direct question ("Which would you like [Name] to
       do?"). Reuse inputs the company knowledge already has (for example the website URL in the brief);
       never ask for them again.
-   4. Always end with a clickable dashboard link, as a Markdown link to the workspace's verified
-      `dashboard/index.html` (`file://` path), e.g. "[Meet [Name] on the dashboard](file:///…/dashboard/index.html)".
+   4. Always end with a clickable dashboard link, as a Markdown link, e.g. "[Meet [Name] on the dashboard](…)", to the address
+      **Its dashboard link** in [Manage companies: Create](companies.md#create) gives.
    Keep role IDs, versions, Talent pool releases, seat details and approver out of it (they stay in the
    preview and records). Never list workflows as a bullet of "Business workflows", say "set up", "set up on
    first use" or "run" for them, or mention fetching guidance or a failed coach command.

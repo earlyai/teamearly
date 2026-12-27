@@ -90,7 +90,8 @@ human reviews; never approve on the human's behalf or add output approval to a w
 
 Once saved, give the user a clickable **Open [result title]** link: for an outcome, its
 `dashboard/index.html#outcome/<outputId>` link; otherwise the saved local artifact (or its saved
-revision when no separate rendition exists). Add a clickable **Open dashboard** link. A saved revision is at
+revision when no separate rendition exists). With `active.webUrl`, link the files in
+`filesOnThisComputer` instead, and say that they are on this computer. Add a clickable **Open dashboard** link. A saved revision is at
 `outputs/<functionKey>/<categoryKey>/<outputId>/revisions/<revisionId>.md` in the workspace;
 build the link from the values `save-output` used and returned, never a shortened path.
 
@@ -141,7 +142,8 @@ still gets delivery links and its actual status, but not a task-completed lesson
 After the Outcomes or workflow answer, or once a working result is saved, use the
 [First-task handoff template](persona-configuration.md#first-task-handoff) once.
 Use the selected workspace's `dashboard/index.html`; an exact verified outcome
-route is also valid. If an existing method still mismatches the inputs because
+route is also valid. With `active.webUrl`, the dashboard is that address, the result links are those in
+`filesOnThisComputer`, and the check of the dashboard below doesn't apply. If an existing method still mismatches the inputs because
 adaptation was task-only, explain that limitation instead of offering it to rerun.
 
 Verify the artifact exists, the output is registered and the dashboard includes

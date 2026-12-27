@@ -49,8 +49,8 @@ export function eligibleWelcome(include, language, again=false) {
 
 /** What the user approves when a company is created. The preview returns it, and saving needs it back, so a
  * company is never created from a request alone. `path` is null for the direct create-company operation. */
-export const companyReviewToken=({name,ownerName,timeZone,path:folder=null,makeDefault=false})=>
-  digest(JSON.stringify(['create-company',name,ownerName,timeZone??null,folder,makeDefault===true]));
+export const companyReviewToken=({name,ownerName,timeZone,path:folder=null,makeDefault=false,where})=>
+  digest(JSON.stringify(['create-company',name,ownerName,timeZone??null,folder,makeDefault===true,...(where?[where]:[])]));
 export const COMPANY_PREVIEW_NEXT='Nothing is created yet, in Early either. Show this setup, end your reply with one question asking for approval, '+
   'and wait for the user\'s answer. A request that already gave every detail, or said not to ask, is not approval: never save in the same turn as this preview. Only then save with this reviewToken and --confirm.';
 export function requireReviewedCompany(args,reviewToken) {
@@ -59,10 +59,16 @@ export function requireReviewedCompany(args,reviewToken) {
     :'The setup changed since the preview, so nothing was created. Preview it and get approval again');
 }
 
-export function companyOperation(args,{config,confirmed,openWorkspace,createCompany,personNamed,personWithId,continuesIn=()=>undefined}) {
+/** Whether this adds a company in Early: always, where companies start there, unless the user asked for one only on
+ * this computer (`local`) or the team already has it there, kept in step with a folder (`existing`). */
+export const addsInEarly=(args,startsInEarly)=>args.action==='add' && startsInEarly && args.local!==true && args.existing===undefined;
+
+export function companyOperation(args,{config,confirmed,openWorkspace,createCompany,personNamed,personWithId,continuesIn=()=>undefined,startsInEarly=false,webUrl=()=>undefined,checkNew=()=>{},addInEarly}) {
   const action=args.action??'list';
   requireThat(['list','add','join','use','open'].includes(action),'Use company list, add, join, use or open');
-  for(const field of ['makeDefault','replacePath']) requireThat(args[field]===undefined || typeof args[field]==='boolean',field+' must be boolean');
+  requireThat(!(args.local && args.existing!==undefined),'Use local or existing, not both');
+  requireThat(args.existing===undefined || (typeof args.existing==='string' && args.existing.trim()),'existing must be the id of the team\'s company in Early');
+  for(const field of ['makeDefault','replacePath','local']) requireThat(args[field]===undefined || typeof args[field]==='boolean',field+' must be boolean');
   requireThat(args.language===undefined || args.language==='he','language must be he when given');
   function registry() {
     const settings=readConfig(config);
@@ -84,6 +90,9 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
     try {
       const {company,data}=openWorkspace(entry.workspace);
       requireThat(company.id===entry.id,'Company ID at the registered path changed');
+      // What the team sees is on the web; this computer has no page to open.
+      const web=webUrl(company);
+      if(web) return {...entry,name:company.name,earlyCompanyId:company.earlyCompanyId,status:'available',dashboardUrl:web,webUrl:web};
       const dashboard=path.join(data.root,'dashboard','index.html');
       let dashboardUrl=null;
       try {fs.accessSync(dashboard,fs.constants.R_OK); if(fs.statSync(dashboard).isFile()) dashboardUrl=pathToFileURL(dashboard).href;}catch{}
@@ -100,7 +109,7 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
     return entry;
   }
   function resultFor(entry) {
-    return {company:{id:entry.id,name:entry.name},workspace:entry.workspace,dashboardUrl:entry.dashboardUrl,
+    return {company:{id:entry.id,name:entry.name},workspace:entry.workspace,dashboardUrl:entry.dashboardUrl,...(entry.webUrl?{webUrl:entry.webUrl}:{}),
       ...(entry.dashboardUrl?{}:{dashboardMessage:'No accessible dashboard yet. Refresh it in a session selected for this company.'})};
   }
   function launcher(entries) {
@@ -110,7 +119,7 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
     const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
       '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><title>My companies · TeamEarly</title>'+
       '<style>body{font:16px/1.5 system-ui;background:#f6f7f9;color:#272a2f;max-width:760px;margin:40px auto;padding:20px}h1{font-size:28px}ul{list-style:none;padding:0}li{background:white;border:1px solid #e0e5f1;border-radius:12px;padding:18px;margin:12px 0}a{color:#6547c8}small{display:block;color:#626775;overflow-wrap:anywhere}code{overflow-wrap:anywhere}</style>'+
-      '<h1>My companies</h1><p>Open a dashboard. Your session and default company stay unchanged.</p><ul>'+entries.map(c=>'<li><strong>'+escape(c.name)+'</strong><small>'+escape(c.workspace)+'</small><small>'+escape(c.id)+'</small>'+
+      '<h1>My companies</h1><p>Open a dashboard. Your session and default company stay unchanged.</p><ul>'+entries.map(c=>'<li><strong>'+escape(c.name)+'</strong>'+(c.webUrl?'':'<small>'+escape(c.workspace)+'</small><small>'+escape(c.id)+'</small>')+
         (c.status==='available' && c.dashboardUrl?'<a href="'+escape(c.dashboardUrl)+'">Open dashboard →</a>':'<span>'+(c.status==='available'?'Dashboard not generated':'Unavailable')+'</span>')+'</li>').join('')+
       '</ul><details><summary>Manage companies in Claude or Codex</summary><p><code>/teamearly:company add</code></p><p><code>/teamearly:company join &lt;path&gt;</code></p><p><code>/teamearly:company use &lt;company ID&gt;</code> sets the default for new sessions.</p></details></html>';
     replaceFile(destination,html);
@@ -140,13 +149,24 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
       if(missing.length) return {...eligibleWelcome(true,args.language,!firstCompany),status:'needs-details',action,missing};
     }
     if(action==='join' && !confirmed && !filled('path')) return {...eligibleWelcome(true,args.language),status:'needs-details',action,missing:['path']};
+    if(addsInEarly(args,startsInEarly)) {
+      requireThat(filled('name') && filled('ownerName'),'Supply company name and human owner');
+      requireThat(args.path===undefined,'Leave out path: the company is in Early, and its team opens it on the web');
+      checkNew(args);
+      // As given: whether this is the first company changes once it is here, and a rerun has the same approval.
+      const reviewToken=companyReviewToken({...args,where:'early '+args.makeDefault});
+      if(!confirmed) return {...eligibleWelcome(true,args.language,!firstCompany),status:'preview',action,name:args.name,ownerName:args.ownerName,
+        makeDefault:args.makeDefault??firstCompany,reviewToken,next:COMPANY_PREVIEW_NEXT};
+      requireReviewedCompany(args,reviewToken);
+      return addInEarly(args);
+    }
     const requested=absolute(args.path);
     if(action==='add') {
       requireThat(filled('name') && filled('ownerName'),'Supply company name and human owner');
       requireThat(!fs.existsSync(requested),'Company add requires a new folder; use join for an existing company');
       // A first company becomes the default without asking.
       const makeDefault=args.makeDefault??firstCompany;
-      const reviewToken=companyReviewToken({...args,path:requested,makeDefault});
+      const reviewToken=companyReviewToken({...args,path:requested,makeDefault,where:args.local?'here':args.existing?'existing '+args.existing:undefined});
       if(!confirmed) return {...eligibleWelcome(true,args.language,!firstCompany),status:'preview',action,name:args.name,ownerName:args.ownerName,
         path:requested,makeDefault,reviewToken,next:COMPANY_PREVIEW_NEXT};
       requireReviewedCompany(args,reviewToken);
@@ -183,7 +203,8 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
       ...onboardingHandoff(entry.id,'existing-company','company-orientation'),
     };
   }
-  if(confirmed && ['add','join','use'].includes(action)) {
+  // Adding in Early waits for Early, and takes the lock itself once it has something to write.
+  if(confirmed && ['add','join','use'].includes(action) && !addsInEarly(args,startsInEarly)) {
     return withCompanyConfigLock(config,run);
   }
   return run();
