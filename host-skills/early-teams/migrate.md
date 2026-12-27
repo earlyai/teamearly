@@ -37,27 +37,36 @@ Run `migrate-preview`, and read `get_company` with `ifExists: true` and, for a l
 
 | What you find | What to do |
 | --- | --- |
-| Linked, and its company is the team's | Ask **Add to it** |
-| Linked, and its company is archived | The owner (as **Archived** in [Bring the company in step](early-company-sync.md) tells): follow **Bring back an archived company** in [Company in Early](early-company.md), which archives the team's current one, so its question must say so; after that, start again here. Anyone else: "<name> was archived, and only the person who owned it can bring it back." Stop |
 | Linked, and its company was deleted | "<name> was deleted for your team, so it can't be moved. The folder on this computer keeps working." Stop |
+| The team has a company | Read **You already have a company** below. Nothing moves |
+| Linked, and its company is archived | Ask **Create it**, with `archived: true` in `migrate-start`, whoever owned that company |
 | Linked to any other company | "The company this folder belongs to isn't available to your account." Offer to move it as a new company. After a yes to that, go on as if it were not linked, with `asNew: true` |
 | Not linked, and the team has no company | Ask **Create it** |
-| Not linked, and the team has a company | Its owner, while the company has nothing in it (the checks step 7 of [Company in Early](early-company.md) lists for a placeholder): ask **Create it**, and say "<Early's name>, which is empty, will be archived." Otherwise refuse, in the words of **Always refuse to replace it** in [Bring the company in step](early-company-sync.md): the owner may archive it first |
 
-Before any **Create it** or **Add to it** question, run `migrate-start` with the signed-in email as `account`; it only prepares, and sends nothing.
-When it returns `startedHere: true`, the user already approved this move, whatever the table says about an empty company in Early: that is the one this move made.
-Say "Continuing the move of <name>." and go to step 4 without the question.
+**Archived companies** play no part in a move: they stay archived. Never mention one, offer to bring it back or ask about it here, whatever
+`get_company` or another file says. When the user asks for one, that is a request of its own, after or instead of the move.
+
+**You already have a company.** A move never adds to a company in Early and never replaces one, also when it is empty, has the same name or
+came from this folder at an earlier sign-in, and also when the user insists. When the folder is linked to it and `get_company` returns `migratedAt`, follow **A teammate already moved it**. Otherwise change nothing and say
+"You already have a company in Early: <Early's name>. So <name> can't be moved, and nothing was changed." Then add:
+
+- The owner (`whoami` returns `isCompanyOwner: true`): "You can archive <Early's name> first and then move <name>. Anything only Early has, such as your
+  teammates' work, stays in the archived one." Only when they choose that, follow **Archive the team's company** in
+  [Company in Early](early-company.md), which asks its own question, and start again here afterwards.
+- Anyone else: "Only the person who owns <Early's name> can archive it."
+- When the folder is not linked and `get_company` returns `migratedAt`, offer to open <Early's name> on this computer (**Open it on a new computer** in [Work directly in Early](early-direct.md)).
+
+Before refusing or asking **Create it**, run `migrate-start` with the signed-in email as `account`, and `asNew` or `archived` where the table says so; it only prepares, and sends nothing.
+When it returns `startedHere: true`, the user already approved this move, whatever the table says about a company in Early: that is the one this move made.
+An error that the folder already has a company in Early confirms that it can't move.
+Go to step 4 without the question; once its call answers `resumed`, say "Continuing the move of <name>."
 
 ## 3. One question
 
 Show, in a few lines and by name: what moves (AI employees, departments, workflows, tasks and
 outcomes, with their numbers), what stays in the older folder (outcome files, meetings and knowledge files; leave this out when it has none), and
-each record in `refused` or `partly` with its reason. Then ask one question and stop:
-
-- **Create it**: "Move <name> to Early? Everyone on your team will see it, and you will own it."
-- **Add to it**: "Move <name> to Early? What only this folder has is added to <Early's name>, and everyone on your team will see it."
-  When Early's name differs from the folder's, or `company list` has this company in another folder, first ask on its own: "Is this
-  folder part of <Early's name>, or a separate company?" Separate means `asNew: true`, under the rules for a company that is not linked.
+each record in `refused` or `partly` with its reason. Then ask one question and stop.
+**Create it**: "Move <name> to Early? Everyone on your team will see it, and you will own it."
 
 Only a yes in the user's next message counts, also when they said not to ask. On a no, change nothing.
 
@@ -66,13 +75,13 @@ Early, say once "Only one of your companies can move. The others keep working on
 
 ## 4. Send and check
 
-1. Run `migrate-start` with `account`, `approved: true` and, when decided, `asNew`, and make its `call`. Go by the answer:
+1. Run `migrate-start` with `account`, `approved: true` and, when decided, `asNew` or `archived`, and make its `call`. Until it answers `created` or `resumed`, never say that the company is moving or being sent. Go by the answer:
    - `created` or `resumed`: continue.
-   - `exists`: Early already has the company from this folder. When its `lastChangedAt` is null, nothing arrived yet: make the
-     same call again with `resume: true`, without asking. Otherwise ask "Early already has <name>, last changed on <date>.
-     Add what only this folder has?" and call again with `resume: true` after a yes.
-   - `company_exists`: refuse as in step 2. `company_archived`: follow that line in step 2. `name_in_use`: they already have a company with
-     this name; ask them to rename one of the two. `several_companies`: ask which one by name and date, and call again with its `companyId`.
+   - `exists`: Early already has a company from this folder. When its `lastChangedAt` is null, nothing arrived yet: make the
+     same call again with `resume: true`, without asking. Otherwise refuse as **You already have a company** says.
+   - `company_exists`: refuse as in step 2. `company_archived`: run `migrate-start` again with the
+     `sourceCompanyId` of the refused call as `refused`, ask **Create it** unless the user just answered it in this conversation, and make its call without a word about the refusal. `name_in_use`: they already have a company with
+     this name; ask what to call the new one, and run `migrate-start` again with that `name`. `several_companies`: ask which one by name and date, and call again with its `companyId`.
      `company_changed`: read the company again and start over at step 2, once.
 2. Run `migrate-upload` with the `token` and the company's `id` as `companyId`. For a large company it takes a
    minute; let it finish. Go by its `status`:
@@ -112,7 +121,7 @@ user only when they asked for the older folder.
 
 **A teammate already moved it.** When `get_company` returns `migratedAt` for a linked workspace whose company has no
 `openedFromEarly`, do not bring it in step. Say once "<name> has moved to Early." and offer: "Open it from Early here too?
-Anything only this computer has is added first." After a yes, follow this file from step 4: that yes is the approval.
+Anything only this computer has is added first." After a yes, follow this file from step 4, with `moved: true` in `migrate-start`: that yes is the approval.
 
 **Nobody has the folder anymore.** Only the owner, and only when they ask: "<name> will open from Early without the files that were kept only in
 its folder. Go ahead?" After the yes, call `finish_migration` with the company's `id` as `companyId` and `withoutFolder: true`, then set the

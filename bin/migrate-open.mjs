@@ -247,7 +247,7 @@ export function alreadyOpen(config, companyId) {
   const found = here.find(({ company }) => company.openedFromEarly === true) ?? here[0];
   if (!found) return undefined;
   requireThat(found.company.openedFromEarly === true, found.company.name + ' is on this computer already, in ' + found.workspace +
-    '. Move that folder with migrate-start, so that what only it has reaches Early first');
+    '. Run migrate-start with moved on that folder, so that what only it has reaches Early first');
   return { status: 'already-open', workspace: realPath(found.workspace), company: { id: found.company.id, name: found.company.name } };
 }
 

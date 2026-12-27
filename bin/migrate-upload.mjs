@@ -53,12 +53,23 @@ export function saveMigration(file, state) {
  * folder as a company of its own, not as the one it is linked to or was copied from: it gets a new source
  * ID, saved before Early hears of it, so running this again never makes a second company. `approved` keeps
  * the user's yes with the Early account that gave it, so a stop before Early's answer never asks again.
+ * A folder an earlier sign-in connected to a company in Early is refused, never added to that company, except when
+ * that company was already `moved` by a teammate: then this folder only follows it. An `archived` one plays no part:
+ * the folder moves as a company of its own, also when an earlier run of this move made the archived one.
+ * `refused` is the source ID of a call Early refused because its company is archived. Only while it is still this
+ * move's own does it get a new one, so neither a plain rerun nor the same refusal twice makes a second company.
+ * `separate` makes it one more company of an Early admin, also from a folder connected to one they have; `name` is
+ * what to call it when they have one with the folder's name.
  */
-export function startMigration({ file, state, company, workspace, createdAt, timeZone, pluginVersion, asNew = false, separate = false, account, approved = false }) {
+export function startMigration({ file, state, company, workspace, createdAt, timeZone, pluginVersion, asNew = false, separate = false, account, approved = false, moved = false, archived = false, refused, name }) {
   const approver = account && digest(account.trim().toLowerCase());
   const next = { version: 1, workspace, companyId: company.id, key: randomBytes(32).toString('hex'), sourceCompanyId: company.id, asNew: false, known: {}, ...state };
-  if (asNew && !next.asNew) Object.assign(next, { asNew: true, sourceCompanyId: 'company_' + randomUUID(), earlyCompanyId: undefined, approvedBy: undefined, known: {} });
+  const ownCompany = asNew || archived || (separate && company.earlyCompanyId !== undefined);
+  if ((ownCompany && !next.asNew) || (archived && next.earlyCompanyId !== undefined) || refused === next.sourceCompanyId) Object.assign(next, { asNew: true, sourceCompanyId: 'company_' + randomUUID(), earlyCompanyId: undefined, approvedBy: undefined, name: undefined, known: {} });
+  requireThat(moved || next.asNew || next.earlyCompanyId !== undefined || company.earlyCompanyId === undefined,
+    company.name + ' already has a company in Early, so this folder can\'t be moved. Its owner can archive that company first; then move this folder with archived. Nothing was changed');
   if (approved) next.approvedBy = approver;
+  if (name !== undefined) next.name = name;
   saveMigration(file, next);
   const linked = next.earlyCompanyId ?? (next.asNew ? undefined : company.earlyCompanyId);
   return {
@@ -67,7 +78,7 @@ export function startMigration({ file, state, company, workspace, createdAt, tim
     // The folder's link may have come with a copy of it, so a person confirms which company is meant.
     confirmCompany: next.earlyCompanyId === undefined && linked !== undefined,
     call: { tool: 'start_migration', arguments: { sourceCompanyId: next.sourceCompanyId, ...(linked ? { companyId: linked } : {}),
-      name: company.name, ...(timeZone ? { timeZone } : {}), ...(createdAt ? { createdAt } : {}), ...(separate ? { separate: true } : {}),
+      name: next.name ?? company.name, ...(timeZone ? { timeZone } : {}), ...(createdAt ? { createdAt } : {}), ...(separate ? { separate: true } : {}),
       keyHash: digest(next.key), pluginVersion } }
   };
 }
