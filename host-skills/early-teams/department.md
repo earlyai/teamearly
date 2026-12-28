@@ -145,6 +145,21 @@ Ask the user for the label; never take it from the folder's name. When signed in
 shows the label of each location and the record of each output kept there, never its text or
 supporting files. A location brought in from Early has no folder here until this user binds one.
 
+Several computers can connect the same shared folder. Each user picks it where it is on their own
+computer, and TeamEarly checks its ID file. When it says "Folder does not match this outcome
+storage", ask for the folder that was chosen for the department itself, not one above or inside it,
+and to check that the drive has finished syncing. A teammate whose TeamEarly is older may be
+refused the right folder: they need to update first. When it says the folder "isn't confirmed to be
+this company's", the person who connected it first needs to update TeamEarly and refresh the
+company; never edit an ID file to get past this. When it belongs to the company as it was before it
+moved to Early as a new one, offer to choose a new outcomes folder for the department.
+
+In a company opened from Early, only the computer where an outcome was approved adds it to
+`Outcomes/` in a shared folder, so that two computers never write the same files. When it is missing
+there, refresh the dashboard on that computer. If that doesn't add it, or isn't possible, approve
+the approved version again on a connected computer, after the user asks for it. An outcome approved
+before this rule, and not added by then, always needs that.
+
 New outcomes use the configured default. Each outcome retains its original storage ID for every
 revision even if the default changes. Task records, output metadata, dates, hashes and approvals
 stay in the company workspace. Never put private outcome text in shared task briefs, notes,
@@ -154,7 +169,8 @@ bytes, snippets or absolute local paths. Do not work around this by manually emb
 
 Use `show-output` with `outputId` and optional `revisionId` to open an exact revision, including
 a draft. With access it returns the content and a local file URL; without access it returns
-metadata and `contentUnavailable`. Ask the user to connect their folder; never silently fall back
+metadata and `contentUnavailable`. Ask the user to connect their folder, unless `fileProblems` says
+what is wrong with a file in a connected one: then tell them each `message` as it is. Never silently fall back
 to the company folder. Review and approval require accessible, hash-verified content. Dashboard
 counts, task history and metadata remain available offline. Ordinary task-selected references
 under `outputs/.../revisions/vN.md` resolve through the same storage binding.

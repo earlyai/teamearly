@@ -8,7 +8,8 @@ records first. Show only alternatives that would change the decision.
 1. **Position or outcome?** For a named position, use `department list` in the selected
    company, flag the closest overlap, and honor a request for a dedicated
    hire. No first task is required. For an outcome, retain the brief, inputs
-   and destination; check `list-tasks` for an existing assignment. If the user wants
+   and destination; check for the same work with
+   [New task, or an update](work.md#new-task-or-an-update). If the user wants
    to set up a missing department, follow [department setup](department.md). Once
    created, offer onboarding as an optional step and keep the task brief.
 2. **Who owns it?** For human-linked personas, include the shared personal-assistant

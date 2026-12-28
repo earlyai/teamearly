@@ -414,7 +414,10 @@ index in, or replaces Early's, without a new revision.
   When the task completes it records `completedAt`, the time of the action that completed it, and
   `completedBy`, the workspace ID of whoever took it: the contributor whose finished step completed
   it, or the human whose approval did. A measured time has no `dateSources` entry. A completed task
-  never reopens, so both are kept on later edits. Older completed records are not back-stamped and
+  never reopens, so both are kept on later edits. When its approved outcome is updated in place, `outcomeHistory` (oldest first)
+  keeps what was replaced: `tldr`, `summary`, `urls`, `files`, `categoryKey`, the deliverable's `outputId` and `revisionId`, `draftedBy`,
+  `approvedBy`, `approvedAt`, `replacedAt` and `replacedBy`. Older tasks have no such field. It is sent to Early with the record, so to stay
+  within Early's 262,144 characters the oldest entries lose their summary, links and files first (`shortened: true`), and are removed only when that is not enough. Older completed records are not back-stamped and
   have an unknown completion date here; last-edit, approval and import dates are not substitutes.
   A retrospective meeting repair records neither, since its exact time was not recorded.
   Early shows a task's `completedAt` and `completedBy` from its record; for an older record without
@@ -656,6 +659,27 @@ folder; a marker validates that the folder belongs to this company, department a
 This is not an access-control grant: filesystem/OneDrive permissions govern actual access.
 Only the recorded head or CEO changes the shared default. Binding only changes local config.
 
+**Shared paths.** In a company opened from Early, a location can also have `path` and `drive`: where it
+is below the team's drive, the same for everyone (`Files/Marketing`, `onedrive`), as Early keeps it. The
+company's own shared folders are in `company.json` as `outcomeStorage` (`[{id, path, drive, default}]`),
+exactly as Early listed them. Nothing here holds a path on someone's computer. When Early stops
+returning these fields, what is known here stays; a list it does return replaces it, also an empty one.
+The rules for a path are in `bin/shared-path.mjs`, and Early checks the same ones. Nothing uses these
+paths yet.
+
+In the separate folder, `<companyId>` is the company's ID in Early when the company was opened from
+Early (its own ID differs on each computer), and otherwise the company's own ID. A folder made by an
+older plugin keeps the name it has, the ID of the copy that made it. That copy adds an ID file under
+Early's ID, `storage.json` with `folder`, which names it, when its folder is connected or refreshed.
+Other computers use a folder with another ID only through that file, and only inside `early-teams/`.
+Nothing is moved or renamed. After a move to Early as a new company, the older company's folder never
+gets that file: it is refused on every computer, and only the one that moved the company still reads
+its older outcomes there. When companies that started from copies of one company folder, and so have the
+same own ID, both moved to Early, the first to add its ID file keeps the folder. The other one is told
+to choose a new folder, and no longer reads its earlier outcomes in that one. If both files are there,
+both are refused. A copy that never moved to Early can't be told apart. A damaged ID file is written
+again by the computer whose folder it is.
+
 ```text
 Company workspace/
   work/<task>/task.json                 # status, steps, revision references, approvals
@@ -665,6 +689,7 @@ Company workspace/
 
 User-local config.json
   outcomeStorage[companyId][storageId] -> local folder
+placements/<companyId>/<outputId>.json   # beside config.json: an approved version this computer still has to place
 
 Separate folder/
   early-teams/<companyId>/<department>/outcomes/<storageId>/storage.json
@@ -683,6 +708,10 @@ summing it up, proposed by the agent) or else the title's first 3 words ( Pascal
 outcome approved before Outcomes existed gets a name on its first placement (a title with no
 English words falls back to its group), with `-2` added when it is taken. File names drop the `vN-` prefix and the
 report is named `<Name>.md`; links between the revision's own files are rewritten to the new names.
+
+In a company opened from Early, an outcome in a department storage folder is placed only by the
+computer that approved it, or by one that approves the approved version again. Other computers never
+write there, and don't place it again when someone removes it.
 
 Placement runs on every dashboard refresh, before rendering, so approval places at once. It is
 recorded in the folder's `outcome.json` (`format: early-teams-outcome`): `status` (`updating` or
@@ -728,7 +757,9 @@ using the same relative name, e.g. `[Open report](v1-report.pdf)`. Files and rev
 the same destination. The output record keeps only names and SHA-256 hashes. Recording a
 review and approving check the supporting files against those hashes. Dashboard refreshes check
 only the latest and approved revisions' files and mark a change "Needs review" (see Dashboard
-refresh in synced folders); resume-task and show-output do not read them. OneDrive and SharePoint
+refresh in synced folders). For an outcome in a department storage folder, resume-task and show-output
+also compare the text and every supporting file, and name each one that is missing or differs in
+`fileProblems`; for one in the company folder they do not read supporting files. OneDrive and SharePoint
 may rewrite metadata inside a newly synced Office file; approval of that revision is then refused,
 so save a new revision from the synced file. Do not manually put supporting files in company storage
 for an externally stored outcome. Existing legacy rendition links remain supported locally.
@@ -738,7 +769,8 @@ filesystem failure can leave unreferenced content files; no fallback copy is mad
 storage. The existing interrupted-save consistency check still refuses mismatched task/output
 records. A missing binding, unavailable folder or unavailable revision returns explicit
 unavailability on show-output/resume; approval is blocked until content is accessible and
-hash-verified. Changed bytes remain an integrity error, not an unavailable state.
+hash-verified. In a department storage folder, changed bytes are named in `fileProblems` and the
+changed text is never returned; in the company folder, and for approval everywhere, they are an error.
 
 Shared dashboards never resolve external content, even on a machine that has access. They
 render metadata and a plugin open instruction, with raw-file/export controls disabled. No

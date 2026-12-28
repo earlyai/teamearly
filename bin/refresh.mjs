@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { withCompanyConfigLock } from './company-registry.mjs';
-import { bringInBriefs, bringInMeetingSettings, bringInTeam, bringInWork, compare, downloadAll, onlyDisagreesInEarly } from './migrate-open.mjs';
+import { bringInBriefs, bringInLocations, bringInMeetingSettings, bringInTeam, bringInWork, compare, downloadAll, onlyDisagreesInEarly } from './migrate-open.mjs';
 import { downloadLists, idOf, migrationFile, uploadCompany } from './migrate-upload.mjs';
 import { digest, json, readConfig, replaceFile, requireThat, store, withRecoverableLock } from './store.mjs';
 
@@ -32,6 +32,12 @@ export function refreshAccess({ state, companyId, pluginVersion, remember }) {
 }
 
 /**
+ * Whether Early keeps shared folders, as its latest answer said: a company without the field is in an Early that does not
+ * have them, now or yet. Only setting and sending a folder depends on it. Saving and opening go on with what is known here.
+ */
+export const folderFeature = state => state.sharedFolders === true;
+
+/**
  * Brings the copy in step with Early. Everything is downloaded before anything is written, and then written by one
  * conversation at a time. A download is thrown away and made again when another conversation refreshed the copy
  * meanwhile, since it may be the older of the two, or when the team changed in Early while it was sent.
@@ -41,11 +47,26 @@ export async function refreshCompany({ file, current, ...rest }) {
   removeLeftovers(building(rest.config));
   for (let tries = 1; ; tries += 1) {
     const here = current(), write = await download({ ...here, ...rest });
-    if (!write) return { status: 'current', updated: 0, differs: [] };
+    if (!write) {
+      learnLocations({ file, current, run: rest.run });
+      return { status: 'current', updated: 0, differs: [] };
+    }
     const result = write !== 'again' && withRecoverableLock(file + '.lock', () => JSON.stringify(current().state) === JSON.stringify(here.state) ? write() : undefined);
     if (result) return result;
     requireThat(tries < 5, here.company.name + ' keeps changing in Early, so nothing was changed here; try again in a moment');
   }
+}
+
+/** A copy from before this plugin kept them: the places for outcomes that Early named earlier, although nothing changed since. */
+function learnLocations({ file, current, run }) {
+  const sharedFolders = () => folderFeature(current().state);
+  const missing = ({ department, outcomeStorage }) => {
+    // A department that is not here has no places to learn.
+    try { return Boolean(outcomeStorage?.length) && run('department-outcome-locations-plan', { functionKey: department, outcomeStorage, sharedFolders: sharedFolders() }).record === true; }
+    catch { return false; }
+  };
+  const unknown = () => Object.entries(current().state.departments ?? {}).map(([department, { outcomeStorage }]) => ({ department, outcomeStorage })).filter(missing);
+  if (unknown().length) withRecoverableLock(file + '.lock', () => bringInLocations({ run, lists: new Map([['departments', unknown()]]), note: () => {}, sharedFolders: sharedFolders() }));
 }
 
 /**
@@ -83,7 +104,10 @@ async function download({ state, workspace, company, org, config, post, run, run
   const known = state.etags ?? {};
   const changed = [...rows].filter(([id, row]) => known[id] !== row.etag).map(([, row]) => row);
   const gone = Object.keys(known).filter(id => !rows.has(id));
-  if (!changed.length && !gone.length) return undefined;
+  const places = lists.get('company').outcomeStorage, sharedFolders = Array.isArray(places);
+  // Also when only an update of this plugin, or of Early, brings the company's shared folders, or takes them away.
+  const learned = sharedFolders !== folderFeature(state) || (sharedFolders && JSON.stringify(places) !== JSON.stringify(company.outcomeStorage));
+  if (!changed.length && !gone.length && !learned) return undefined;
 
   const has = kind => changed.some(row => row.kind === kind), keys = kind => changed.filter(row => row.kind === kind).map(row => row.key);
   const more = [...TEAM_LISTS, ...(has('company-brief') ? ['companyBrief'] : []), ...(has('meeting-settings') ? ['meetingSettings'] : [])];
@@ -108,12 +132,13 @@ async function download({ state, workspace, company, org, config, post, run, run
   return () => {
     const problems = new Map(), note = (kind, key, message) => problems.set(idOf({ kind, key }), message);
     const early = lists.get('company');
-    if (teamChanged || has('company')) {
+    if (teamChanged || has('company') || learned) {
       const build = teamChanged ? buildTeam({ config, company, early, org, lists, texts, runIn, note }) : undefined;
       try { run('save-refreshed-team', { from: build, company: early }); }
       finally { if (build) fs.rmSync(build, { recursive: true, force: true }); }
       if (early.name !== company.name) renameHere(config, workspace, company.id, early.name);
     }
+    bringInLocations({ run, lists, note });
     bringInBriefs({ run, lists, texts, note });
     bringInMeetingSettings({ run, lists, note });
     // Early's version replaces whatever is here, so each is named as it is now.
@@ -124,7 +149,7 @@ async function download({ state, workspace, company, org, config, post, run, run
     const differs = compare({ lists, problems, records: run('migrate-records', { employees: lists.get('employees') }).records });
     // One that is not the same yet counts as changed next time, so it is tried again.
     const again = new Set(differs.map(item => idOf({ kind: item.kind, key: item.id === item.kind ? null : item.id })));
-    remember({ ...state, etags: Object.fromEntries([...rows].filter(([id]) => !again.has(id)).map(([id, row]) => [id, row.etag])), texts: kept,
+    remember({ ...state, sharedFolders, etags: Object.fromEntries([...rows].filter(([id]) => !again.has(id)).map(([id, row]) => [id, row.etag])), texts: kept,
       // Shown and compared when someone here chooses another place for a department's files.
       departments: Object.fromEntries(lists.get('departments').map(({ department, knowledgeStorage, outcomeStorage }) => [department, { knowledgeStorage, outcomeStorage }])) });
     return { status: 'refreshed', updated: changed.length + gone.length, differs };
@@ -197,7 +222,8 @@ export function saveRefreshedTeam({ data, company, org, from, early }) {
     if (data.read(data.orgPath) !== text) data.write(data.orgPath, text);
   }
   const fields = Object.fromEntries(['name', 'timeZone', 'timeZoneSetAt', 'renamedAt'].filter(field => early[field]).map(field => [field, early[field]]));
-  if (Object.entries(fields).some(([field, value]) => company[field] !== value)) data.write(['company.json'], json({ ...company, ...fields }));
+  if (Array.isArray(early.outcomeStorage)) fields.outcomeStorage = early.outcomeStorage;
+  if (Object.entries(fields).some(([field, value]) => JSON.stringify(company[field]) !== JSON.stringify(value))) data.write(['company.json'], json({ ...company, ...fields }));
   return { status: 'saved' };
 }
 

@@ -7,7 +7,8 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {keptInEarly} from './backend.mjs';
 import {digest,json,key,requireThat,staging,store} from './store.mjs';
-import {outcomeStorageSettings,outputContentStore} from './outcome-storage.mjs';
+import {configFile,OLDER_FOLDER,outcomeStorageSettings,outputContentStore} from './outcome-storage.mjs';
+import {forgetPlacement,placedByApprover,rememberPlacement,toPlace} from './placements.mjs';
 import {isWorkingOutput} from './output-kind.mjs';
 
 const FORMAT='early-teams-outcome';
@@ -84,15 +85,15 @@ function validLocation(location) {
   } catch {return false;}
 }
 
-/** Where an outcome's folder lives: the storage, its label, and the folder path inside it. */
+/** Where an outcome's folder lives: the storage, its label, the folder path inside it, and the company ID its outcome.json has there. */
 export function outcomesTarget(data,entry,companyId) {
   const fn=entry.dir[1];
-  if(!entry.record.storageId) return {target:data,base:['Outcomes',fn],label:'Company workspace',relative:['Outcomes',fn]};
+  if(!entry.record.storageId) return {target:data,companyId,base:['Outcomes',fn],label:'Company workspace',relative:['Outcomes',fn]};
   let label='Department storage';
   try {label=outcomeStorageSettings(data,fn).locations.find(v=>v.id===entry.record.storageId)?.label || label;} catch {}
   // Reuses the storage identity check; throws OUTCOME_STORAGE_UNAVAILABLE when it is not connected here.
-  const {root}=outputContentStore(data,entry);
-  return {target:store(root),base:['early-teams',key(companyId),'Outcomes',fn],label,relative:['Outcomes',fn]};
+  const {root,scope,older}=outputContentStore(data,entry);
+  return {older,target:store(root),companyId:scope,base:['early-teams',key(scope),'Outcomes',fn],label,relative:['Outcomes',fn]};
 }
 
 const readManifest=(target,folder)=>{
@@ -172,11 +173,14 @@ export function approvedOutcomes(data) {
   return found;
 }
 
+/** Leaves the approved version for this computer to place, where only the computer that approved it does; see placements.mjs. */
+export function placeLater(company,record,revisionId) {
+  if(placedByApprover(company,record)) rememberPlacement(configFile(),company.id,record.id,revisionId);
+}
+
 /**
  * Places every approved outcome whose folder is missing, older or mid-update. One outcome's problem
  * never stops the others. Returns {placed, pending, conflicts, notConnected} for the reply.
- */
-/**
  * `force` (an output ID) places that outcome's approved version again even when it is already there:
  * only for an explicit re-approval, which restores its files. An ordinary refresh never repairs.
  */
@@ -185,7 +189,7 @@ export function placeOutcomes(data,company,{force}={}) {
   const assigned=new Map();
   for(const entry of approvedOutcomes(data)) {
     try {
-      const placed=placeOutcome(data,company,entry,assigned,force===entry.record.id);
+      const placed=placeHere(data,company,entry,assigned,force===entry.record.id);
       if(placed) result[placed.bucket].push(placed.item);
     } catch(error) {
       result.pending.push({outputId:entry.record.id,title:entry.record.title,revision:entry.revision.id,reason:withoutPaths(error.message)});
@@ -194,6 +198,31 @@ export function placeOutcomes(data,company,{force}={}) {
   return result;
 }
 
+function placeHere(data,company,entry,assigned,force) {
+  const {record,revision}=entry;
+  if(!placedByApprover(company,record)) return placeOutcome(data,company,entry,assigned,force);
+  // Asked for here, so this computer goes on trying until it is placed.
+  if(force) placeLater(company,record,revision.id);
+  const waiting=toPlace(configFile(),company.id,record.id);
+  if(waiting!==revision.id) {
+    if(revisionNumber(waiting) && revisionNumber(waiting)<revisionNumber(revision.id)) forgetPlacement(configFile(),company.id,record.id);
+    return unconnected(data,entry,company);
+  }
+  const result=placeOutcome(data,company,entry,assigned,force);
+  if(!result || ['placed','skipped'].includes(result.bucket)) forgetPlacement(configFile(),company.id,record.id);
+  return result;
+}
+
+/** What to say about an outcome that another computer places: only that its storage is not connected here. */
+function unconnected(data,entry,company) {
+  try {outcomesTarget(data,entry,company.id);return null;}
+  catch(error) {
+    if(error.code!=='OUTCOME_STORAGE_UNAVAILABLE') throw error;
+    return notConnected(entry,error);
+  }
+}
+const notConnected=({record,revision},error)=>({bucket:'notConnected',item:{outputId:record.id,title:record.title,revision:revision.id,storageId:record.storageId,reason:error.message}});
+
 function placeOutcome(data,company,entry,assigned,force=false) {
   const {record,revision}=entry;
   const summary={outputId:record.id,title:record.title,revision:revision.id};
@@ -201,15 +230,17 @@ function placeOutcome(data,company,entry,assigned,force=false) {
   try {where=outcomesTarget(data,entry,company.id);}
   catch(error) {
     if(error.code!=='OUTCOME_STORAGE_UNAVAILABLE') throw error;
-    return {bucket:'notConnected',item:{...summary,storageId:record.storageId,reason:error.message}};
+    return notConnected(entry,error);
   }
-  const {target}=where;
+  // Added there it would be in a folder that no teammate looks in.
+  if(where.older) return notConnected(entry,new Error(OLDER_FOLDER));
+  const {target,companyId}=where;
   const location=resolveLocation(data,company,entry,where,assigned);
   const groupParts=groupSegments(location.group);
   const folder=[...where.base,...groupParts,location.name];
   const relative=[...where.relative,...groupParts,location.name];
   const manifest=readManifest(target,folder);
-  if(manifest===null || (manifest!==undefined && !owns(manifest,company.id,record.id)) || (manifest===undefined && nameTaken(target,[...where.base,...groupParts],location.name,company.id,record.id)))
+  if(manifest===null || (manifest!==undefined && !owns(manifest,companyId,record.id)) || (manifest===undefined && nameTaken(target,[...where.base,...groupParts],location.name,companyId,record.id)))
     return {bucket:'conflicts',item:{...summary,path:relative.join('/'),reason:'The folder '+relative.join('/')+' is not TeamEarly\'s; move it to place this outcome'}};
   const wanted=revisionNumber(revision.id);
   const placedNumber=revisionNumber(manifest?.revision);
@@ -243,7 +274,7 @@ function placeOutcome(data,company,entry,assigned,force=false) {
   const approval=approvalDetails(data,revision);
   const kept=manifest?.pending && !resume ? [...(manifest.files ?? []),...manifest.pending.files.filter(file=>!(manifest.files ?? []).some(old=>old.name===file.name))] : (manifest?.files ?? []);
   const pendingFiles=files.map(({name,source:from,label})=>({name,source:from,...(label?{label}:{})}));
-  const base={format:FORMAT,companyId:company.id,outputId:record.id,...(record.storageId?{storageId:record.storageId}:{}),
+  const base={format:FORMAT,companyId,outputId:record.id,...(record.storageId?{storageId:record.storageId}:{}),
     title:record.title,department:entry.dir[1],group:location.group,name:location.name};
   const meta={main:revision.artifact ? location.name+'.md' : null,link:revision.link ?? null,
     approvedAt:approval?.decidedAt ?? null,approvedBy:approval?.approvedBy ?? null,producedBy:approval?.producedBy ?? null,taskId:revision.producedBy?.taskId ?? null};
@@ -281,19 +312,19 @@ function resolveLocation(data,company,entry,where,assigned) {
   // Early holds the record of a company kept there, so a location chosen here is found again by its folder.
   const save=location=>keptInEarly(company) ? location : saveLocation(data,entry,location);
   // Reuse a folder this outcome already has.
-  const own=ownFolder(where,parent,company.id,record.id);
+  const own=ownFolder(where,parent,record.id);
   if(own) return save({group,name:own});
   const key=parent.join('/').toLowerCase();
   const used=assigned.get(key) ?? new Set();
   assigned.set(key,used);
   const base=outcomeName(shortOutcomeName(record.title) || pascal(group.split('/').at(-1)) || 'Outcome');
   let name=base;
-  for(let n=2;used.has(name.toLowerCase()) || nameTaken(where.target,parent,name,company.id,record.id);n++) name=base+'-'+n;
+  for(let n=2;used.has(name.toLowerCase()) || nameTaken(where.target,parent,name,where.companyId,record.id);n++) name=base+'-'+n;
   used.add(name.toLowerCase());
   return save({group,name});
 }
 
-const ownFolder=(where,parent,companyId,outputId)=>where.target.dirs(parent).find(dir=>owns(readManifest(where.target,[...parent,dir]),companyId,outputId));
+const ownFolder=(where,parent,outputId)=>where.target.dirs(parent).find(dir=>owns(readManifest(where.target,[...parent,dir]),where.companyId,outputId));
 
 function saveLocation(data,entry,location) {
   const latest=data.load([...entry.dir,'output.json']);
@@ -302,6 +333,13 @@ function saveLocation(data,entry,location) {
     data.write([...entry.dir,'output.json'],json(latest));
   }
   return location;
+}
+
+/** Why this computer doesn't place this version, when another one does. */
+function placedElsewhere(data,entry,revision) {
+  const company=data.load(['company.json']);
+  return placedByApprover(company,entry.record) && toPlace(configFile(),company.id,entry.record.id)!==revision.id
+    ? 'Not in the Outcomes folder yet. The computer where it was approved adds it. If it doesn\'t, approve the approved version again.' : undefined;
 }
 
 /**
@@ -319,19 +357,21 @@ export function outcomePlacement(data,entry,companyId,revision) {
       ['Outcomes',entry.dir[1],...groupSegments(location.group),location.name].join('/') : undefined;
     return {state:'not-connected',label,path,reason:'This outcome is in '+label+', which is not connected on this computer.'};
   }
+  const elsewhere=placedElsewhere(data,entry,revision);
+  const missing=(where.older ? OLDER_FOLDER : elsewhere) ?? 'Not placed in Outcomes yet.';
   let {location}=entry.record;
   if(!validLocation(location) || !location.name) {
     const group=validLocation({group:location?.group}) ? location.group : entry.dir[2];
     let name;
-    try {name=ownFolder(where,[...where.base,...groupSegments(group)],companyId,entry.record.id);} catch {}
+    try {name=ownFolder(where,[...where.base,...groupSegments(group)],entry.record.id);} catch {}
     location={group,name};
   }
-  if(!location.name) return {state:'pending',reason:'Not placed in Outcomes yet.'};
+  if(!location.name) return {state:'pending',reason:missing};
   const groupParts=groupSegments(location.group);
   const folder=[...where.base,...groupParts,location.name];
   const relative=[...where.relative,...groupParts,location.name];
   const manifest=readManifest(where.target,folder);
-  if(!owns(manifest,companyId,entry.record.id)) return {state:'pending',path:relative.join('/'),reason:'Not placed in Outcomes yet.'};
+  if(!owns(manifest,where.companyId,entry.record.id)) return {state:'pending',path:relative.join('/'),reason:missing};
   const placed=manifest.revision;
   const ready=manifest.status==='current' && placed===revision.id && !manifest.pending;
   const files=ready || placed ? (manifest.files ?? []).filter(file=>typeof file?.name==='string' && LEAF.test(file.name)).map(file=>{
@@ -343,7 +383,7 @@ export function outcomePlacement(data,entry,companyId,revision) {
   }) : [];
   return {state:ready?'current':'pending',label:where.label,path:relative.join('/'),placedRevision:placed ?? null,
     main:manifest.main ? [...relative,manifest.main].join('/') : null,files,
-    ...(ready ? {} : {reason:manifest.pending ? 'Update in progress; it continues on the next refresh.' : 'Not placed in Outcomes yet.'})};
+    ...(ready ? {} : {reason:elsewhere ?? (manifest.pending ? 'Update in progress; it continues on the next refresh.' : missing)})};
 }
 
 /**

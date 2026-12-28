@@ -32,6 +32,12 @@ suggest `<company name> 2` or ask. Use another folder only when the user names o
 a time zone. A first and only company becomes the default by itself; never mention it. When other companies
 exist, ask in the preview whether to make it the default, never after saving.
 
+When signed in, follow create-company (step 7) in [Company in Early](early-company.md) before you show
+the preview: call `whoami` and `get_company` (with `ifExists: true`) first. With no company yet, the one question
+below is "Everyone on your Early team will get <name>, and <signed-in email> will own it. Create <name>?", and
+after the user's yes step 7 creates the company in Early just before saving. When the team already has one, the
+user joins it instead. Then continue below with that company.
+
 **Always ask before creating a company**, even in an automatic permission mode. A request is not
 approval, even when it gives the name, the folder and the owner, says "create" or asks to skip the tour.
 "Don't ask me anything", "just create it" and "I approve in advance" don't change this: the user has not
@@ -41,14 +47,10 @@ question ("Create <name>?") and stop there: in that turn save nothing and don't 
 Only a yes in the user's next message is approval. Then save the same details with `--confirm`
 and the preview's `reviewToken`; when a detail changed, preview and ask again.
 
-When signed in, follow create-company (step 7) in [Company in Early](early-company.md) before
-saving: it checks Early first. With no company yet, after the user's yes it creates the company in Early
-just before saving; when the team already has one, the user joins it instead. Then
-continue below with that company.
 After saving, reply with only the `company-guidance` answer from [Company knowledge first](company-onboard.md#company-knowledge-first):
 the company name, its dashboard link and the company knowledge ask. **Its dashboard link:** when the company is in
 Early (created there, or the team's), `webUrl` from `--backend`, exactly as returned: add no path, and never link to a file on this
-computer. When it is only on this computer, its verified local dashboard. Never show the folder, owner, company ID, time zone or
+computer. When it is only on this computer, its verified local dashboard, as a `file://` link. Never show the folder, owner, company ID, time zone or
 default status, never narrate creating or selecting the company, and never offer hiring or a task. Then follow
 [Continue onboarding](#continue-onboarding) on the `new-company` route. Show any dashboard refresh
 failure separately from successful creation. Do not retry creation if the folder

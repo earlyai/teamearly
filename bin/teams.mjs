@@ -2,8 +2,8 @@ import { outcomeGroup, outcomeGroups } from './outcome-groups.mjs';
 import { taskSession, attachTaskSession } from './task-sessions.mjs';
 import {migrateWorkflowTypes, workflowContent} from './workflow-types.mjs';
 import { configureAssistant } from './assistant-setup.mjs';
-import {companyOperation, companyReviewToken, COMPANY_PREVIEW_NEXT, requireReviewedCompany, withCompanyConfigLock, eligibleWelcome, onboardingHandoff} from './company-registry.mjs';
-import {revisionFileAccess,configureOutcomeStorage,outcomeLocationsPlan,outcomeStorageLocations,outcomeStorageSettings,recordOutcomeLocations,outputContentStore,prepareOutputFiles,saveOutputBundle,previousWorkspaceOf} from './outcome-storage.mjs';
+import {companyOperation, companyReviewToken, companyPreviewNext, requireReviewedCompany, withCompanyConfigLock, eligibleWelcome, onboardingHandoff} from './company-registry.mjs';
+import {fileMessage,heldRefusal,fileState,nameFolders,revisionFileAccess,configureOutcomeStorage,outcomeLocationsPlan,outcomeStorageLocations,outcomeStorageSettings,recordOutcomeLocations,outputContentStore,prepareOutputFiles,saveOutputBundle,previousWorkspaceOf} from './outcome-storage.mjs';
 import { authorshipOf, isoTime, stampChangedRecords, stampRecord, nextRecordMetadata } from './record-metadata.mjs';
 import { choiceTime, outcomeListing, recordVisible, updateTaskListings, VISIBILITY_FILE, visibilityFile, withCarriedVisibility, withListing } from './outcome-visibility.mjs';
 import { meetingOperation, meetingReporting, readMeetings, meetingSnapshot, repairMeeting, readMeetingWorkflow } from './meetings.mjs';
@@ -12,7 +12,7 @@ import { assistantProfile, assistantPlaybooks, unknownWorkflowMessage } from './
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { buildInfo, updatePlan } from './updates.mjs';
 import { TALENT_POOL_DOWNLOAD_MAX, pluginVersion, checkedManifest, frontMatter, downloadedManifests, downloadedReleases, keepManifest, keptManifest, finishRelease, incomingDir, isRelease, pendingEntries, readCachedRelease, recordWithdrawn, resolveTalentPool, stageDownload, talentPoolCacheRoot, talentPoolRoleList, firstJobOf, talentPoolStatus, talentPoolForRole, talentPoolWithRole } from './talent-pool.mjs';
@@ -22,7 +22,7 @@ import { departmentBriefStatus, onboard } from './onboarding.mjs';
 import { departmentTopicRequired } from './department-topics.mjs';
 import { configureDepartmentStorage, departmentKnowledgeStorage, departmentStorage, knowledgeBriefStatus, recordDepartmentCatalog, requireDepartmentHead } from './department-knowledge.mjs';
 import { departmentBriefPath, departments, leadershipSeat, withHierarchy, migrateOrganization, organizationPaths, refreshTeamReadmes } from './organization.mjs';
-import { absolute, blockedFolder, digest, id, json, key, newFolder, readConfig, replaceFile, requireThat, saveCount, store, text } from './store.mjs';
+import { absolute, blockedFolder, digest, id, json, key, newFolder, readConfig, replaceFile, requireThat, saveCount, stage, staging, store, text, writeAll } from './store.mjs';
 import { aiNameClash, aiNameKey, configurePersona, currentPersona, companyWorkflows, dashboardWorkflowIds, leftoverOnboardingIds, onboardingStarter, pendingWorkflowRecords, PersonaConfigError, personaBaseline, personaRepository, personaView, showsNewHire, showsOnboard, leaderOpening, workflowIndex, workflowSummary } from './persona-config.mjs';
 import { backendConnection, createdInEarly, keptInEarly, seenOnWeb } from './backend.mjs';
 import { createCall, finishInEarly } from './create-in-early.mjs';
@@ -45,8 +45,11 @@ import { broughtInRevision, earlyChange, earlyDocumentFields, earlyDocumentForm,
 import { embedLegacyReportImages, legacyOutcomeFile } from './outcome-exports.mjs';
 import { isWorkingOutput } from './output-kind.mjs';
 import { outcomeSummaryFields, outcomeSummaryNeeded } from './outcome-summary.mjs';
+import { earlierOutcome, recentHistory, sameOutcome, withOutcomeHistory } from './outcome-history.mjs';
+import { checkReviewed, checkUpdatable, outcomeUpdatePreview, updatedSummary, updateOutcomeArgs, versionStep } from './update-outcome.mjs';
+import { findTaskArgs, findTasks } from './find-task.mjs';
 import { backfillOutcome, withBackfilledOutcome } from './outcome-backfill.mjs';
-import { newOutcomeLocation, outcomeLocationPreview, outcomePlacement, placeOutcomes, resultFiles, withoutPaths } from './outcomes-folder.mjs';
+import { newOutcomeLocation, outcomeLocationPreview, outcomePlacement, placeLater, placeOutcomes, resultFiles, withoutPaths } from './outcomes-folder.mjs';
 
 const operations = {
   company: '{action:list|add|join|use|open, selector? (company ID or unique name), path? (absolute), name?, ownerName?, timeZone?, makeDefault?, replacePath?, reviewToken? (add: from its preview)} manage local companies; list gives the earlyCompanyId of each company (null when not linked). add/join/use preview first, save with --confirm. use affects new sessions only; open returns a dashboard URL or personal launcher. When --backend gives startsInEarly: true, add takes no path and creates the company in Early. With --confirm it also takes account (the signed-in email from whoami; required with companyId), oneMore? (true: one more company, for an Early admin), replacesCompanyId?, companyId? (the id of the company once Early has it) and token? (never shown; pass the data with --data -), and returns {status: needs-early or needs-access, call}: make that call and run the same command again with its id as companyId, or its token. Safe to run again after an interruption. saved returns {company, workspace, owner, call (link_person, made next), webUrl}. There, only local: true (the user asked for a company kept only on this computer) or existing (the id of a company the team already has in Early, which get_company returns without migratedAt; the new company here is linked to it) adds one in a folder, with path',
@@ -127,15 +130,17 @@ const operations = {
   'read-task-context': '{contextNeeded:[workspace Markdown paths with optional #Heading]} preview selected sources without saving',
   'task-session': '{taskId, session:{host,id,title,folder?,project?}} record a verified session locator without changing task status',
   'start-task': '{title, brief, session?:{host,id,title,folder?,project?}, ownerId? (human; defaults to the session human, then the company owner), planApprovedBy? (human who approved the plan; defaults to ownerId), planApproval? ("request" when the request itself approved the plan, "review" when a person approved a shown plan; defaults to "review"), contextNeeded?:[workspace Markdown paths with optional #Heading], steps:[{id, title, contributorId, playbookId?, kind? ("work" or "review"), dependsOn?, inputs?, expectedOutput?}]}',
+  'find-task': '{url? (an outcome link), outputId?, session? ({host, id}), title? (words that name the task or its result), personId? (default: who this conversation works for)} at least one of the first four; reads only. The saved tasks a request may be about, best first: {matches (at most 10): [{taskId, title, status, completedAt? and finishedOn? (finished tasks; such as Dec 12, in the company\'s time zone; null when not recorded), owner: {id, name} or null, canUpdate (whether this person owns it, so can approve an update; null when it is not known who they are), matched: [{by: session}, {by: output, title}, {by: title, words, result? (the result whose title matched)}, {by: link, where: current, result or earlier (a link it had before)}], tldr?}], more (how many others matched), suggestion: new (nothing matches), continue (one unfinished task matches by more than its link) or ask}. The suggestion doesn\'t know what the user said, which comes first',
   'save-output': '{taskId, stepId, contributorId, functionKey, categoryKey, title (one line of up to 300 characters), content?, link? (an https address where this revision lives; content, link or both), files?:[{name,base64}] (with content only; names prefixed vN-, link relative to the revision), outputId?, outputKind (required for a new output): deliverable|working, meetingRef?:{meetingId,revision}, group? and name? (a new deliverable\'s Outcomes folder: group such as messaging or campaigns/Q1Launch, default the category; name: 1 to 3 words summing it up, such as MarketLeaders; default the first 3 words of the title)}; returns taskCompletedNow, stillNeeded and outcomeSummaryNeeded as complete-step does. On an open task, a new revision clears an approved outcome summary (the approved deliverable it points to stays), so it is drafted and approved again; the result then has outcomeSummaryCleared: true',
   'complete-step': '{taskId, stepId, contributorId, note, reviewed?:[{outputId,revisionId}]}; taskCompletedNow when it completed the task, which then records completedAt and completedBy (this contributor); a task completes only once its outcome summary is approved, so this is false while it has none; stillNeeded lists the steps and approvals still left and outcomeSummary (true while no outcome summary is approved; null once complete); outcomeSummaryNeeded is true once every step is done and no outcome summary is approved (draft one and ask the owner to approve it, which completes the task)',
   'approve-output': '{taskId, outputId, revisionId, approverId (any recorded human who approved), approvedUse}; for the current approved revision of an outcome, places its files in Outcomes again (re-approval, which restores edited or removed files) and returns reapproved; taskCompletedNow when it completed the task, which then records completedAt and completedBy (this approver); stillNeeded and outcomeSummaryNeeded as for complete-step',
-  'resume-task': '{taskId} reconstruct saved task context; task.outcome holds the approved deliverable\'s outputId and revisionId and, once approved, the outcome summary; task.outcomeUrls its outcome URLs; outcomeSummaryNeeded is true when every step is done and no summary is approved (an older task may be complete without one); readiness (null once complete) lists pendingSteps, pendingApprovals [{outputId, revisionId, title, link?}] and pullRequests (GitHub pull request addresses its brief, outputs and step notes name). For a company seen on the web, this and every operation that saves a result or finishes a task also return filesOnThisComputer {note, results:[{outputId, title, approved, files:[{name, label?, link} or {name, unavailable}]}]}: the files of the task\'s latest results, which are never in the dashboard',
+  'resume-task': '{taskId} reconstruct saved task context; task.outcome holds the approved deliverable\'s outputId and revisionId and, once approved, the outcome summary; task.outcomeUrls its outcome URLs; outcomeSummaryNeeded is true when every step is done and no summary is approved (an older task may be complete without one); readiness (null once complete) lists pendingSteps, pendingApprovals [{outputId, revisionId, title, link?}] and pullRequests (GitHub pull request addresses its brief, outputs and step notes name). task.outcomeHistory has the latest 3 versions an update replaced, and earlierOutcomes how many more the record has. For a company seen on the web, this and every operation that saves a result or finishes a task also return filesOnThisComputer {note, results:[{outputId, title, approved, files:[{name, label?, link} or {name, unavailable}]}]}: the files of the task\'s latest results, which are never in the dashboard',
   'preview-close-task': '{taskId} reads only. What closing this task would record: {taskId, title, ownerId, pendingSteps [{stepId, title, contributorId, kind, dependsOn, reviewed? (review steps: the revisions closing records as reviewed)}], pendingApprovals, pullRequests}',
   'close-task': '{taskId, closedBy (the task owner), steps:[{stepId, note (how it was done, such as a merged pull request), reviewed? (review steps: exactly as preview-close-task listed)}]} with --confirm, once the owner said each listed step is done. Records every unfinished step as done by the owner, then completes the task once no deliverable still needs approval and its outcome summary is approved. Never approves a deliverable: ask for approve-output for each of stillNeeded.approvals. Returns {taskId, recorded, taskCompletedNow, stillNeeded, outcomeSummaryNeeded}',
   'preview-outcome-backfill': '{taskIds?} one-time backfill preview: each completed task with an approved deliverable and no outcome summary, with the summary it would get, copied from its records (TL;DR: the latest approved deliverable\'s title; summary: a "Backfilled from the approved outcome of <date>" line, the deliverables\' titles and approved-use notes; its URLs and files, its category: the latest approved deliverable\'s), its original approver, approval time and drafter; a backfilled summary without a category gets only its category; and each task left out, with why. Writes nothing',
   'backfill-outcome-summaries': '{taskIds?} with --confirm, once a human approved the preview: saves those backfilled outcome summaries (all of them, or only taskIds). Never replaces an existing summary or category. A task whose outcome is a deliverable here also gets that deliverable\'s Outcomes folder group and listing (outcome.group, outcome.visible) when it has none or an outdated one ({taskId, listingOnly, group, visible} when that is all). Each task keeps its last-changed time and author, so it is not shown as changed today; send them with the normal task upload. Returns {written:[{taskId, tldr, approvedAt, categoryKey} or {taskId, categoryOnly, categoryKey}], skipped:[{taskId, reason}]}',
-  'save-outcome-summary': '{taskId, draftedBy (an AI employee with a step in the task), approvedBy (the task owner), tldr (one line of up to 200 characters), summary (Markdown of up to 2,000 characters: what was done, deliverables, key decisions, follow-ups), urls?:[{label, url}] (outcome URLs: https addresses where the deliverables were saved, at most 10), files?:[{name}] (file names of deliverables kept only on a computer, at most 20), categoryKey? (the outcome\'s category, the same key save-output takes for its deliverable, such as website)} with --confirm, once the owner approved the drafted summary. Saves the summary in the task\'s outcome (beside its approved deliverable\'s outputId and revisionId, which stay) and the URLs in its outcomeUrls, replacing earlier ones; allowed once every step is done. Completes the task in the same write when no deliverable still needs approval (completedBy: the owner). Returns {taskId, outcome, outcomeUrls, outcomeSummaryNeeded (false), taskCompletedNow, stillNeeded}',
+  'save-outcome-summary': '{taskId, draftedBy (an AI employee with a step in the task), approvedBy (the task owner), tldr (one line of up to 200 characters), summary (Markdown of up to 2,000 characters: what was done, deliverables, key decisions, follow-ups), urls?:[{label, url}] (outcome URLs: https addresses where the deliverables were saved, at most 10), files?:[{name}] (file names of deliverables kept only on a computer, at most 20), categoryKey? (the outcome\'s category, the same key save-output takes for its deliverable, such as website)} with --confirm, once the owner approved the drafted summary. Saves the summary in the task\'s outcome (beside its approved deliverable\'s outputId and revisionId, which stay) and the URLs in its outcomeUrls, replacing earlier ones (on a completed task, what it replaces goes to the task\'s outcomeHistory); allowed once every step is done. Completes the task in the same write when no deliverable still needs approval (completedBy: the owner). Returns {taskId, outcome, outcomeUrls, outcomeSummaryNeeded (false), taskCompletedNow, stillNeeded}',
+  'update-outcome': '{taskId, draftedBy (an AI employee with a step in the task), approvedBy (the task owner), tldr?, summary?, urls?, files?, categoryKey? (as save-outcome-summary takes them; each one left out stays as it is), version? {outputId (a result this task made), content?, link?, files? (as save-output takes them), contributorId? (who made it; default draftedBy), approvedUse? (default: the use the earlier version was approved for)}, reviewToken?} updates the outcome of a finished task in place. Without --confirm it saves nothing and returns {status: preview, taskId, title, completedAt, before, after, version?, reviewToken}: show after and the new version to the owner. With --confirm, the same data and that reviewToken, once the owner approved it, it saves the summary, the links and the new version with its approval in one write. The task stays completed, with its completion time and completer, and what was replaced goes to its outcomeHistory. Refused for a task that is not finished, for anyone but its owner, for a version that needs another person\'s planned review or belongs to a later task, and when the outcome changed since the preview. Returns {taskId, outcome, outcomeUrls, completedAt, earlierVersions (how many its history has), version?}',
   'set-outcome-visibility': '{outputId, revisionId, visible} change whether the outcome is listed (dashboard, and the web app after output sync) only',
   'show-output': '{outputId, revisionId?} read the output and its current approved revision',
   'outcome-groups': '{functionKey} list existing approved Outcome groups and display names before suggesting a destination',
@@ -161,12 +166,12 @@ const STARTING_HEADS = [
   ['sales','Sales','Finds, wins and keeps customers.','sales/head-of-sales'],
   ['operations','Operations','Keeps the company running: people, admin and internal processes.','operations/head-of-operations']
 ];
-const readOnly = new Set(['refresh-from-early','open-from-early','verify-sign-in','forget-sign-in','talent-pool-roles','talent-pool-workflow','talent-pool-status','team-from-early','import-team','workflow-migration','workflow-cleanup','company','migrate-preview','migrate-start','migrate-records','bookkeeping-gaps','compare-with-early','task-sync-state','task-upload-plan','output-sync-state','output-upload-plan','import-task','import-meeting-settings','people-sync-state','employee-sync-state','employee-document-sync-state','employee-document-event-sync-state','employee-document-upload-plan','migrate-context','department-outcome-storage-read','department-outcome-locations-plan','department-storage-read','department-sync-state','department-head-sync-state', 'meeting-workflow', 'list-meeting-actions', 'list-meetings', 'show-meeting', 'workspace', 'workspace-timezone', 'department-roster', 'preview-hire', 'preview-join', 'read-context', 'preview-context', 'import-context', 'preview-retirement', 'preview-counterpart', 'list-playbooks', 'list-business-workflows', 'list-tasks', 'read-task-context', 'resume-task', 'preview-close-task', 'preview-outcome-backfill', 'show-output', 'outcome-location', 'outcome-groups']);
-const refreshAfter = new Set(['migrate-open','open-from-early','save-import-team','save-workflow-migration','save-workflow-cleanup','save-import-task','download','save-migrate-context','configure-meeting-workflow','save-import-meeting-settings','set-outcome-visibility','repair-meeting','save-meeting', 'create-company', 'rename-company', 'link-owner', 'add-person', 'save-context', 'save-import-context', 'department-join', 'hire', 'start-team', 'retire-employee', 'task-feedback', 'task-session', 'start-task', 'complete-step', 'close-task', 'save-outcome-summary', 'backfill-outcome-summaries', 'save-output', 'approve-output', 'migrate-organization']);
+const readOnly = new Set(['refresh-from-early','open-from-early','verify-sign-in','forget-sign-in','talent-pool-roles','talent-pool-workflow','talent-pool-status','team-from-early','import-team','workflow-migration','workflow-cleanup','company','migrate-preview','migrate-start','migrate-records','bookkeeping-gaps','compare-with-early','task-sync-state','task-upload-plan','output-sync-state','output-upload-plan','import-task','import-meeting-settings','people-sync-state','employee-sync-state','employee-document-sync-state','employee-document-event-sync-state','employee-document-upload-plan','migrate-context','department-outcome-storage-read','department-outcome-locations-plan','department-storage-read','department-sync-state','department-head-sync-state', 'meeting-workflow', 'list-meeting-actions', 'list-meetings', 'show-meeting', 'workspace', 'workspace-timezone', 'department-roster', 'preview-hire', 'preview-join', 'read-context', 'preview-context', 'import-context', 'preview-retirement', 'preview-counterpart', 'list-playbooks', 'list-business-workflows', 'list-tasks', 'find-task', 'update-outcome', 'read-task-context', 'resume-task', 'preview-close-task', 'preview-outcome-backfill', 'show-output', 'outcome-location', 'outcome-groups']);
+const refreshAfter = new Set(['migrate-open','open-from-early','save-import-team','save-workflow-migration','save-workflow-cleanup','save-import-task','download','save-migrate-context','configure-meeting-workflow','save-import-meeting-settings','set-outcome-visibility','repair-meeting','save-meeting', 'create-company', 'rename-company', 'link-owner', 'add-person', 'save-context', 'save-import-context', 'department-join', 'hire', 'start-team', 'retire-employee', 'task-feedback', 'task-session', 'start-task', 'complete-step', 'close-task', 'save-outcome-summary', 'save-update-outcome', 'backfill-outcome-summaries', 'save-output', 'approve-output', 'migrate-organization']);
 const personaOperations = new Map([['assistant-setup', 'assistant-setup'], ['playbook', 'playbook'], ['persona-profile', 'profile'], ['schedule', 'schedule']]);
 const personaWriters = new Set(['save-refreshed-team','save-import-team','save-workflow-migration','save-workflow-cleanup','department-outcome-storage','save-migrate-context','department-storage','save-context','save-import-context','mark-context-synced','assistant-setup','playbook', 'persona-profile', 'schedule',
   'start-task', 'hire', 'start-team', 'department-join', 'retire-employee', 'migrate-organization',
-  'task-feedback', 'task-session', 'complete-step', 'close-task', 'save-outcome-summary', 'backfill-outcome-summaries', 'save-output', 'approve-output', 'set-outcome-visibility',
+  'task-feedback', 'task-session', 'complete-step', 'close-task', 'save-outcome-summary', 'save-update-outcome', 'backfill-outcome-summaries', 'save-output', 'approve-output', 'set-outcome-visibility',
   'department-create', 'department-update', 'department-import', 'mark-department-synced', 'mark-department-head-synced', 'mark-person-synced', 'mark-employee-synced', 'mark-team-synced', 'mark-employee-document-synced', 'mark-employee-documents-uploaded', 'department-assign-head', 'save-workspace-timezone',
   'mark-task-synced', 'mark-tasks-uploaded', 'save-import-task', 'mark-output-synced', 'mark-outputs-uploaded', 'save-download', 'mark-outcome-locations-synced']);
 
@@ -181,6 +186,7 @@ function resolveInvocation(command, args, confirm) {
   if (command === 'import-task' && confirm && args.reviewToken !== undefined) {
     return {command:'save-import-task',args};
   }
+  if (command === 'update-outcome' && confirm) return {command:'save-update-outcome',args};
   if (command === 'workflow-cleanup' && confirm && args.reviewToken !== undefined) {
     return {command:'save-workflow-cleanup',args};
   }
@@ -792,7 +798,8 @@ function checkFilesHere(data, entry, revision, source, optional) {
     'The files of "'+entry.record.title+'" are not all on this computer. Early keeps the record of an outcome, not its files: do this on a computer that has them, or put them back first');
 }
 
-// Only approval and review (verifyFiles on) read and compare supporting files; views skip them.
+// Approval and review (verifyFiles on) need every supporting file as it was saved. Views skip those in the workspace, and
+// say what is wrong with one in a shared folder (fileProblems).
 function checkedRevision(data, entry, revisionId, {metadataOnly=false,allowUnavailable=false,verifyFiles=true}={}) {
   const revision = byId(entry.record.revisions, revisionId, 'revision');
   const task = data.load(taskPath(revision.producedBy.taskId));
@@ -805,7 +812,7 @@ function checkedRevision(data, entry, revisionId, {metadataOnly=false,allowUnava
   if (linkOnly) requireThat(revision.link !== undefined && revision.artifact === undefined && !revision.files, 'Invalid link revision');
   else requireThat(revision.artifact === 'revisions/' + revision.id + '.md', 'Invalid artifact reference');
   let content,location,contentUnavailable;
-  const filesUnavailable=[];
+  const filesUnavailable=[],fileProblems=[];
   if(!metadataOnly && !linkOnly) {
     try {
       const source=outputContentStore(data,entry),parts=[...entry.dir,'revisions',revision.id+'.md'];
@@ -814,16 +821,30 @@ function checkedRevision(data, entry, revisionId, {metadataOnly=false,allowUnava
       // Only an output brought in from Early (it has an Early link) may lack them; elsewhere a missing file is an error.
       const optional=allowUnavailable && !entry.record.storageId && data.isFile([...entry.dir,'early.json']);
       checkFilesHere(data,entry,revision,source,optional);
-      content=source.read(parts,optional);
-      if(content===undefined) contentUnavailable=NOT_HERE;
+      const textState=entry.record.storageId ? fileState(source,parts,revision.sha256) : 'ok';
+      if(textState!=='ok') {
+        // A view says what is wrong with a file in a shared folder; approval and review need every file as it was saved.
+        requireThat(allowUnavailable,textState==='missing' ? fileMessage(parts.at(-1),textState) : 'Artifact changed; save a new revision instead');
+        contentUnavailable=fileMessage(parts.at(-1),textState);
+        fileProblems.push({name:parts.at(-1),state:textState,message:contentUnavailable});
+      } else content=source.read(parts,optional);
+      if(contentUnavailable) { /* said above */ }
+      else if(content===undefined) contentUnavailable=NOT_HERE;
       else {
         requireThat(digest(content)===revision.sha256,'Artifact changed; save a new revision instead');
         location=source.location?.(parts);
       }
       for(const file of revision.files ?? []) {
         requireThat(typeof file.name==='string' && file.name.startsWith(revision.id+'-') && /^[A-Za-z0-9][\w.-]{0,159}$/.test(file.name),'Invalid supporting file reference');
+        const at=[...entry.dir,'revisions',file.name];
+        if(entry.record.storageId && allowUnavailable) {
+          const state=fileState(source,at,file.sha256);
+          if(state!=='ok') fileProblems.push({name:file.name,state,message:fileMessage(file.name,state),...(state==='office-differs' ? {link:source.location(at)} : {})});
+          continue;
+        }
         if(!verifyFiles && !optional) continue;
-        const bytes=source.read([...entry.dir,'revisions',file.name],optional,null);
+        requireThat(!entry.record.storageId || fileState(source,at,file.sha256)!=='missing',fileMessage(file.name,'missing'));
+        const bytes=source.read(at,optional,null);
         if(bytes===undefined) filesUnavailable.push(file.name);
         else requireThat(!verifyFiles || digest(bytes)===file.sha256,'Supporting file changed; save a new revision instead');
       }
@@ -845,7 +866,7 @@ function checkedRevision(data, entry, revisionId, {metadataOnly=false,allowUnava
       approval.revisionId === revision.id && approval.approvedUse?.trim(), 'Approval does not match this revision');
   }
   return { revision, content, approval, ...(revision.link?{link:revision.link}:{}), ...(location?{location}:{}),...(contentUnavailable?{contentUnavailable}:{} ),
-    ...(filesUnavailable.length?{filesUnavailable,filesNote:FILES_NOT_HERE}:{}) };
+    ...(filesUnavailable.length?{filesUnavailable,filesNote:FILES_NOT_HERE}:{}),...(fileProblems.length?{fileProblems}:{}) };
 }
 
 function refreshDashboard(data, company, crmSnapshots = [], preview = false, afterSave = false) {
@@ -894,13 +915,21 @@ function refreshDashboard(data, company, crmSnapshots = [], preview = false, aft
 /** Where a company created in Early is seen; undefined for every other company. */
 const webAddress = company => seenOnWeb(company) ? backendConnection(new URL('../', import.meta.url)).webUrl : undefined;
 
+/** The link that ends the reply about a hire: the web for a company in Early, its own dashboard for one only on this computer. */
+function dashboardLink(data, company) {
+  const file = path.join(data.root, 'dashboard', 'index.html');
+  const link = company.earlyCompanyId ? backendConnection(new URL('../', import.meta.url)).webUrl : fs.existsSync(file) ? pathToFileURL(file).href : undefined;
+  return link ? { dashboardLink: link, next: 'End the reply about this hire with a clickable Markdown link to dashboardLink, exactly as given.' } : {};
+}
+
 function placedOutcomes(data, company) {
+  nameFolders(data, company);
   try { return data.withRecoverableLock(['outcomes-placement.lock'], () => placeOutcomes(data, company)); }
   catch (error) { return {placed:[],pending:[],conflicts:[],notConnected:[],skipped:[],warning:'Outcomes were not placed this time: ' + withoutPaths(error.message)}; }
 }
 
 /** The operations that end in a reply about a task's results. */
-const showsResults = new Set(['save-output', 'approve-output', 'complete-step', 'close-task', 'save-outcome-summary', 'resume-task']);
+const showsResults = new Set(['save-output', 'approve-output', 'complete-step', 'close-task', 'save-outcome-summary', 'save-update-outcome', 'resume-task']);
 const RESULT_FILES_NOTE = 'The dashboard has the task and its approved summary, never these files or their text. Give the user these links and say that the files are on this computer.';
 
 /** For a company seen on the web: the files of a task's latest results, which only this computer can open. */
@@ -1282,7 +1311,7 @@ function assignedToRetiredHire(step, org) {
 }
 
 function writableStep(task, args, org) {
-  requireThat(task.status !== 'completed', 'Task is complete; start a new task to produce another revision');
+  requireThat(task.status !== 'completed', 'Task is complete: use update-outcome for a new version of the same result, or start a new task for another one');
   const step = byId(task.steps, args.stepId, 'step');
   requireThat(!assignedToRetiredHire(step, org), 'Assigned employee is retired; start a separate task');
   requireThat(step.dependsOn.every((dep) => byId(task.steps, dep, 'dependency').status === 'done'),
@@ -1384,6 +1413,7 @@ function closingPlan(data, task) {
   return order;
 }
 
+const earlyOn = () => backendConnection(new URL('../', import.meta.url)).storage === 'backend';
 const startsInEarly = () => backendConnection(new URL('../', import.meta.url)).startsInEarly === true;
 
 /** A new, empty company with its owner, checked but not saved. */
@@ -1410,7 +1440,7 @@ function execute(command, args, options, locked = false) {
   if(command==='company') return companyOperation(args,{config,confirmed:options.confirm===true,openWorkspace,personNamed,personWithId,
     continuesIn:(root,companyId)=>movedTo(readMigration(migrationFile(config,root,companyId))),
     createCompany:(payload,workspace)=>execute('create-company',payload,{...options,workspace,reviewed:true}),
-    webUrl:webAddress,startsInEarly:startsInEarly(),checkNew:newCompany,addInEarly:payload=>createInEarly(payload,options,config)});
+    webUrl:webAddress,startsInEarly:startsInEarly(),earlyOn:earlyOn(),checkNew:newCompany,addInEarly:payload=>createInEarly(payload,options,config)});
   const selection = options.workspace;
   const pinnedId = options['company-id'];
   const checked = (value) => openWorkspace(value);
@@ -1458,7 +1488,7 @@ function execute(command, args, options, locked = false) {
     // The company operation has checked its own preview, folder included.
     if (options.reviewed !== true) {
       const reviewToken = companyReviewToken({...args, path: null, where: args.local ? 'here' : args.existing ? 'existing ' + args.existing : undefined});
-      if (options.confirm !== true) return { status: 'preview', name: company.name, ownerName: owner.name, workspace: absolute(selection), reviewToken, next: COMPANY_PREVIEW_NEXT };
+      if (options.confirm !== true) return { status: 'preview', name: company.name, ownerName: owner.name, workspace: absolute(selection), reviewToken, next: companyPreviewNext(args, earlyOn()) };
       requireReviewedCompany(args, reviewToken);
     }
     const data = store(newFolder(selection));
@@ -2415,6 +2445,33 @@ function execute(command, args, options, locked = false) {
     stampRecord(task,previous,at,{createdAt:previous.planApprovedAt ?? previous.repair?.recordedAt},by);
     data.write(taskPath(task.id),json(task));
   };
+  /** Adds a revision to an output and to the step that made it, and writes both but the task. */
+  const addRevision = (entry, task, step, {content, link, files:given, meetingRef, at, by, previous}) => {
+    const revisionId = 'v' + (entry.record.revisions.length + 1);
+    const files=prepareOutputFiles(given,revisionId);
+    const revision = { id: revisionId,...(files.length?{files:files.map(({name,sha256})=>({name,sha256}))}:{}),
+      ...(content === undefined ? {} : { artifact: 'revisions/' + revisionId + '.md', sha256: digest(content) }), ...(link ? { link } : {}),
+      ...(meetingRef?{meetingRef:{meetingId:meetingRef.meetingId,revision:meetingRef.revision}}:{}),
+      producedBy: { taskId: task.id, stepId: step.id } };
+    stampRecord(revision,null,at,undefined,by);
+    stampRecord(entry.record,previous,at,{createdAt:previous?.revisions[0]?.recordMetadata?.createdAt},by);
+    if (content !== undefined) saveOutputBundle(outputContentStore(data,entry),entry.dir,revisionId,content,files);
+    entry.record.revisions.push(revision);
+    data.write([...entry.dir, 'output.json'], json(entry.record));
+    step.produced.push({ outputId: entry.record.id, revisionId });
+    finishStep(step, by);
+    return revision;
+  };
+  /** Records a task's approval on the revision it approves, and writes the output. */
+  const markApproved = (entry, revision, task, approval) => {
+    const previous = structuredClone(entry.record), previousRevision = structuredClone(revision);
+    revision.approval = { taskId: task.id, approvalId: approval.id };
+    stampRecord(revision,previousRevision,approval.decidedAt,undefined,approval.approverId);
+    stampRecord(entry.record,previous,approval.decidedAt,{createdAt:previous.revisions[0]?.recordMetadata?.createdAt},approval.approverId);
+    entry.record.currentApprovedRevisionId = revision.id;
+    data.write([...entry.dir, 'output.json'], json(entry.record));
+    if (!isWorkingOutput(entry.record, entry.dir[2])) placeLater(company, entry.record, revision.id);
+  };
   const checkMeetingRef = (ref,taskId,stepId) => {
     const m=readMeetings(data).find(m=>m.id===ref.meetingId);
     requireThat(m && m.taskId===taskId && m.stepId===stepId && (m.analysisRevision ?? m.revision)===ref.revision,
@@ -2534,14 +2591,14 @@ function execute(command, args, options, locked = false) {
       return configureOutcomeStorage(data,company,org,args,storageInEarly(config,data,company,args.functionKey)?.outcomeStorage);
     case 'department-outcome-locations-plan':
     case 'mark-outcome-locations-synced': {
-      requireThat(Object.keys(args).every(field=>['functionKey','outcomeStorage'].includes(field)),
+      requireThat(Object.keys(args).every(field=>['functionKey','outcomeStorage','sharedFolders'].includes(field)),
         'Takes a department key and outcomeStorage, exactly as Early returned it');
       const functionKey = key(args.functionKey,'department key');
       requireThat(org.teams.some(team=>team.functionKey === functionKey),'Department does not exist: '+functionKey);
       requireThat(args.outcomeStorage === null || Array.isArray(args.outcomeStorage),'Pass outcomeStorage as Early returned it');
       return command === 'mark-outcome-locations-synced'
-        ? {functionKey,...recordOutcomeLocations(data,functionKey,args.outcomeStorage)}
-        : outcomeLocationsPlan(data,functionKey,args.outcomeStorage);
+        ? {functionKey,...recordOutcomeLocations(data,functionKey,args.outcomeStorage,args.sharedFolders === true)}
+        : outcomeLocationsPlan(data,functionKey,args.outcomeStorage,args.sharedFolders === true);
     }
     case 'department-storage':
     case 'department-storage-read':
@@ -3654,19 +3711,7 @@ function execute(command, args, options, locked = false) {
       }
       const previous = args.outputId ? structuredClone(entry.record) : null;
       const at = now();
-      const revisionId = 'v' + (entry.record.revisions.length + 1);
-      const files=prepareOutputFiles(args.files,revisionId);
-      const revision = { id: revisionId,...(files.length?{files:files.map(({name,sha256})=>({name,sha256}))}:{}),
-        ...(content === undefined ? {} : { artifact: 'revisions/' + revisionId + '.md', sha256: digest(content) }), ...(link ? { link } : {}),
-        ...(args.meetingRef?{meetingRef:{meetingId:args.meetingRef.meetingId,revision:args.meetingRef.revision}}:{}),
-        producedBy: { taskId: task.id, stepId: step.id } };
-      stampRecord(revision,null,at,undefined,args.contributorId);
-      stampRecord(entry.record,previous,at,{createdAt:previous?.revisions[0]?.recordMetadata?.createdAt},args.contributorId);
-      if (content !== undefined) saveOutputBundle(outputContentStore(data,entry),entry.dir,revisionId,content,files);
-      entry.record.revisions.push(revision);
-      data.write([...entry.dir, 'output.json'], json(entry.record));
-      step.produced.push({ outputId: entry.record.id, revisionId });
-      finishStep(step, args.contributorId);
+      const revision = addRevision(entry, task, step, {content, link, files:args.files, meetingRef:args.meetingRef, at, by:args.contributorId, previous});
       // A new result makes an approved summary of the open task stale: it is cleared, and drafted and
       // approved again. The approved deliverable it points to stays.
       const outcomeSummaryCleared = task.status !== 'completed' && Boolean(task.outcome?.approvedAt);
@@ -3715,8 +3760,6 @@ function execute(command, args, options, locked = false) {
       const approval = { id: id('approval'), approverId: args.approverId, decision: 'approved',
         outputId: entry.record.id, revisionId: revision.id, approvedUse, decidedAt: now() };
       stampRecord(approval,null,approval.decidedAt,undefined,args.approverId);
-      const previous = structuredClone(entry.record);
-      const previousRevision = structuredClone(revision);
       task.approvals.push(approval);
       if (!isWorkingOutput(entry.record, entry.dir[2])) {
         // The task's outcome also carries its approved summary; approving a deliverable keeps it.
@@ -3725,11 +3768,7 @@ function execute(command, args, options, locked = false) {
       }
       const taskCompletedNow = completeTaskIfReady(data, task, args.approverId, approval.decidedAt);
       editTask(task,approval.decidedAt);
-      revision.approval = { taskId: task.id, approvalId: approval.id };
-      stampRecord(revision,previousRevision,approval.decidedAt,undefined,args.approverId);
-      stampRecord(entry.record,previous,approval.decidedAt,{createdAt:previous.revisions[0]?.recordMetadata?.createdAt},args.approverId);
-      entry.record.currentApprovedRevisionId = revision.id;
-      data.write([...entry.dir, 'output.json'], json(entry.record));
+      markApproved(entry, revision, task, approval);
       if (!isWorkingOutput(entry.record, entry.dir[2])) updateTaskListings(data, entry);
       return { ...approval, taskCompletedNow, stillNeeded: stillNeeded(data, task), outcomeSummaryNeeded: outcomeSummaryNeeded(task) };
     }
@@ -3829,7 +3868,7 @@ function execute(command, args, options, locked = false) {
       const approvedBy = byId(org.humans, args.approvedBy, 'task owner').id;
       const draftedBy = byId([...org.hires, ...(org.retiredHires ?? [])], args.draftedBy, 'AI employee').id;
       requireThat(task.steps.some(step => step.contributorId === draftedBy), 'The outcome summary is drafted by an AI employee with a step in this task');
-      const at = now();
+      const at = now(), earlier = task.status === 'completed' ? earlierOutcome(task, at, approvedBy) : null;
       const { urls, ...summary } = outcomeSummaryFields(args);
       const categoryKey = args.categoryKey === undefined ? undefined : key(args.categoryKey, 'category key');
       // The summary goes in the task's outcome beside the approved deliverable it points to, if any.
@@ -3841,11 +3880,75 @@ function execute(command, args, options, locked = false) {
       try { deliverable = pointer.outputId ? localOutput(data, pointer.outputId) : null; } catch { /* no listing */ }
       if (deliverable) task.outcome = withListing(task.outcome, outcomeListing(data, deliverable));
       task.outcomeUrls = urls;
+      if (!earlier || !sameOutcome(earlier, task)) Object.assign(task, withOutcomeHistory(task, earlier));
       // Approving the summary is what completes the task: both are saved together, or neither.
       const taskCompletedNow = completeTaskIfReady(data, task, approvedBy, at);
       editTask(task, at, approvedBy);
       return { taskId: task.id, outcome: task.outcome, outcomeUrls: task.outcomeUrls, outcomeSummaryNeeded: false,
         taskCompletedNow, stillNeeded: stillNeeded(data, task) };
+    }
+    case 'find-task': {
+      const personId = findTaskArgs(args).personId === undefined ? sessionHumanId(config, company.id, () => org.humans) : byId(org.humans, args.personId, 'person').id;
+      return findTasks({ args, tasks: data.dirs(['work']).map(taskId => data.load(taskPath(taskId))), outputs: outputEntries(data).map(({ record }) => record),
+        people: org.humans, personId, timeZone: company.timeZone });
+    }
+    case 'update-outcome':
+    case 'save-update-outcome': {
+      const task = loadTask(), { version } = updateOutcomeArgs(args), nameOf = personId => org.humans.find(person => person.id === personId)?.name;
+      checkUpdatable(task, args.approvedBy, nameOf);
+      const approvedBy = byId(org.humans, args.approvedBy, 'task owner').id;
+      const draftedBy = byId([...org.hires, ...(org.retiredHires ?? [])], args.draftedBy, 'AI employee').id;
+      requireThat(task.steps.some(step => step.contributorId === draftedBy), 'The outcome summary is drafted by an AI employee with a step in this task');
+      let entry, step, contributorId, approvedUse;
+      if (version) {
+        entry = findOutput(data, version.outputId);
+        entry.record = withCarriedVisibility(entry.record, visibilityFile(data, entry.dir));
+        step = versionStep(task, entry, { dependsOnStep, nameOf });
+        contributorId = byId([...org.humans, ...org.hires], version.contributorId ?? draftedBy, 'contributor who works here now').id;
+        if (!isWorkingOutput(entry.record, entry.dir[2])) {
+          approvedUse = text(version.approvedUse ?? task.approvals.findLast(approval => approval.outputId === entry.record.id)?.approvedUse, 'Approved use');
+        }
+      }
+      if (args.categoryKey !== undefined) key(args.categoryKey, 'category key');
+      const content = version?.content === undefined ? undefined : text(version.content, 'Output Markdown');
+      const link = version?.link === undefined ? undefined : outputLink(version.link);
+      if (version) prepareOutputFiles(version.files, 'v' + (entry.record.revisions.length + 1));
+      const preview = outcomeUpdatePreview({ task, args, entry, nameOf });
+      if (approvedUse) preview.version.approvedUse = approvedUse;
+      if (command === 'update-outcome') return preview;
+      checkReviewed(preview, args.reviewToken);
+      const save = () => {
+        const at = now(), earlier = earlierOutcome(task, at, approvedBy), { urls, ...summary } = updatedSummary(task, args);
+        let pointer = task.outcome?.outputId ? { outputId: task.outcome.outputId, revisionId: task.outcome.revisionId } : {};
+        let revision;
+        if (entry) {
+          revision = addRevision(entry, task, step, { content, link, files: version.files, at, by: contributorId, previous: structuredClone(entry.record) });
+          if (approvedUse) {
+            const approval = { id: id('approval'), approverId: approvedBy, decision: 'approved', outputId: entry.record.id, revisionId: revision.id, approvedUse, decidedAt: at };
+            stampRecord(approval, null, at, undefined, approvedBy);
+            task.approvals.push(approval);
+            markApproved(entry, revision, task, approval);
+            // The outcome stays on the result it is about: a new version of another result of the task does not move it.
+            if (!pointer.outputId || pointer.outputId === entry.record.id) pointer = { outputId: entry.record.id, revisionId: revision.id };
+          }
+        }
+        task.outcome = { ...pointer, ...summary, draftedBy, approvedBy, approvedAt: at };
+        // As for save-outcome-summary, a listing that can't be read never stops the update.
+        let deliverable = entry?.record.id === pointer.outputId ? entry : null;
+        try { deliverable ??= pointer.outputId ? localOutput(data, pointer.outputId) : null; } catch { /* no listing */ }
+        if (deliverable) task.outcome = withListing(task.outcome, outcomeListing(data, deliverable));
+        task.outcomeUrls = urls;
+        Object.assign(task, withOutcomeHistory(task, earlier));
+        editTask(task, at, approvedBy);
+        if (approvedUse) updateTaskListings(data, entry);
+        return { taskId: task.id, outcome: task.outcome, outcomeUrls: urls, completedAt: task.completedAt ?? null, earlierVersions: task.outcomeHistory?.length ?? 0,
+          ...(revision ? { version: { outputId: entry.record.id, title: entry.record.title, revisionId: revision.id, approved: Boolean(approvedUse) } } : {}) };
+      };
+      // In a company kept in Early the whole save is already held back until Early has it; here all files are written, or none.
+      if (staging()) return save();
+      const { result, writes } = stage(save);
+      requireThat(writeAll(writes), 'The task changed meanwhile, so nothing was saved; preview the update again');
+      return result;
     }
     case 'resume-task': {
       const task = loadTask();
@@ -3911,7 +4014,7 @@ function execute(command, args, options, locked = false) {
       const nextStepIds = task.steps.filter((step) => step.status !== 'done' && step.status !== 'blocked' &&
         step.dependsOn.every((dep) => byId(task.steps, dep, 'dependency').status === 'done')).map((step) => step.id);
       const brief = data.read(taskPath(task.id, 'brief.md'));
-      return { company, workspace: data.root, task, brief, colleagues,
+      return { company, workspace: data.root, ...recentHistory(task), brief, colleagues,
         outcomeSummaryNeeded: outcomeSummaryNeeded(task),
         readiness: task.status === 'completed' ? null : taskReadiness(data, task, brief),
         knowledge: current, contextIssues, knowledgeChanged: task.contextNeeded === undefined ? null :
@@ -4156,6 +4259,7 @@ async function refreshFromEarly(args, values) {
   const refresh = async () => { const result = await copy.refresh(post); updated += result.updated; return result; };
   const earlier = await finishSaves({...copy,post,refresh,pluginVersion:pluginVersion()});
   const result = await refresh(), listing = [];
+  nameFolders(openWorkspace(values.workspace).data,company);
   // What the user hid or added back with the dashboard's buttons since the last refresh.
   for (const {name,replaced,...choice} of dashboardChoices(openWorkspace(values.workspace).data,unfinishedChoices(copy.state().pending))) {
     if (replaced) { listing.push({name,visible:choice.visible,status:'replaced'}); continue; }
@@ -4168,7 +4272,7 @@ async function refreshFromEarly(args, values) {
       listing.push({name,visible:choice.visible,status:'not-saved',reason:error.message});
     }
   }
-  return {...result,updated,...(listing.length ? {listing} : {}),...(updated || listing.length || earlier.some(({status})=>status === 'saved') ? {status:'refreshed'} : {}),...(earlier.length ? {earlier} : {})};
+  return {...result,updated,...(listing.length ? {listing} : {}),...(updated || listing.length || earlier.some(({status})=>['saved','files-added'].includes(status)) ? {status:'refreshed'} : {}),...(earlier.length ? {earlier} : {})};
 }
 
 /** The private copy of a company kept in Early: its access, its refresh and what this computer knows of it. */
@@ -4178,6 +4282,8 @@ function earlyCopy(values) {
   const file = copyFile(config,data.root,company.id), state = ()=>readMigration(file), remember = next=>saveMigration(file,next);
   const current = () => { const now = openWorkspace(values.workspace); return {state:state(),company:now.company,org:now.data.load(now.data.orgPath)}; };
   return {file,state,remember,
+    rootOf:storageId=>readConfig(config).outcomeStorage?.[company.id]?.[storageId],
+    refused:write=>heldRefusal(data,company,write),
     access:()=>refreshAccess({state:state(),companyId:company.earlyCompanyId,pluginVersion:pluginVersion(),remember}),
     postWith:token=>migrationPost(state(),token,'Early\'s access has ended. Run the same command without a token, make its call again and then run it with the new one'),
     sendUnsent:(post,{keep,accept} = {})=>sendUnsent({state:state(),company,keep,accept,post,remember,pluginVersion:pluginVersion(),run:(name,input)=>execute(name,input,values)}),
@@ -4243,7 +4349,7 @@ async function saveInEarly(command, args, values, token) {
   if (token === undefined) return copy.access();
   const post = copy.postWith(token);
   requireThat(!await copy.sendUnsent(post),'This computer has changes from before that Early does not have yet, so nothing was saved. Run refresh-from-early first: it shows them');
-  return saveDirectly({file:copy.file,operation:operationName(command,args),post,state:copy.state,remember:copy.remember,pluginVersion:pluginVersion(),
+  return saveDirectly({file:copy.file,rootOf:copy.rootOf,refused:copy.refused,operation:operationName(command,args),post,state:copy.state,remember:copy.remember,pluginVersion:pluginVersion(),
     ...(command === 'department-storage' ? {chosen:{functionKey:args.functionKey,root:args.root}} : {}),
     ...(command === 'save-context' && args.scope === 'department' ? {brief:args.functionKey} : {}),
     attempt:()=>execute(command,args,values),refresh:()=>copy.refresh(post),replaced:()=>replacedBy(command,args,values),
@@ -5002,6 +5108,7 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
             // A re-approval placed its outcome itself; keep that next to what the refresh placed.
             if (own && result.outcomes) for (const bucket of ['placed','pending','conflicts','notConnected','skipped']) result.outcomes[bucket] = [...(own[bucket] ?? []), ...(result.outcomes[bucket] ?? [])];
             if (reviewed && result.dashboard) result.dashboardStatus = 'refreshed';
+            if (command === 'hire') Object.assign(result, dashboardLink(data, company));
           } catch (error) {
             if (reviewed) result.dashboardStatus = 'failed';
             result.dashboardWarning = 'Saved successfully, but the dashboard and team views may be out of date: ' + error.message;
@@ -5015,7 +5122,8 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
             Object.assign(result, filesOnThisComputer(data, company, args.taskId));
           } catch (error) { result.filesOnThisComputer = { problem: 'The files of this result could not be listed: ' + withoutPaths(error.message) }; }
         }
-        process.stdout.write(json(result));
+        // First, so that it is seen when only the start of a long result is read.
+        process.stdout.write(json(result.dashboardLink ? { dashboardLink: result.dashboardLink, next: result.next, ...result } : result));
         return 0;
       };
       return result instanceof Promise ? result.then(finish).catch(fail) : finish(result);

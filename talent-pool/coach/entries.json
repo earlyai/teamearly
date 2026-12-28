@@ -284,7 +284,7 @@
     "category": "Working effectively",
     "question": "How do I continue work from another session?",
     "summary": "Resume from saved task context.",
-    "answer": "Resume unfinished work from the existing task: show saved progress, latest result and review status, outstanding decisions, and the next step. Use actual saved state rather than an invented recap. The task preserves context across sessions; do not create duplicates. To change completed work, just ask; a new task continues it. Earlier approval does not authorize new actions.",
+    "answer": "Resume unfinished work from the existing task: show saved progress, latest result and review status, outstanding decisions, and the next step. Use actual saved state rather than an invented recap. The task preserves context across sessions; do not create duplicates. To change completed work, just ask: the same result is updated on its task, with its earlier versions kept, and anything else gets a new task. Earlier approval does not authorize new actions.",
     "nextStep": "Show where the work stands and the next action; explain continuity only if needed.",
     "triggers": [
       "resume-work"

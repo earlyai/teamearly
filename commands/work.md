@@ -1,5 +1,5 @@
 ---
-description: Load a persona, plan an assignment, or resume a saved task by ID.
+description: Load a persona, plan an assignment, resume a saved task by ID, or answer a question about a TeamEarly company's tasks and results, such as where a report is. Use it before reading the company's folder or its tasks in Early.
 ---
 
 Load the TeamEarly skill from `${CLAUDE_PLUGIN_ROOT}/host-skills/early-teams/SKILL.md`.

@@ -129,6 +129,15 @@ export function bringInMeetingSettings({ run, lists, note }) {
   catch (error) { note('meeting-settings', null, error.message); }
 }
 
+/** The places each department has for its outcomes, by name: each user connects their own folder for one later. */
+export function bringInLocations({ run, lists, note, sharedFolders = Array.isArray(lists.get('company')?.outcomeStorage) }) {
+  for (const { department, outcomeStorage } of lists.get('departments')) {
+    if (!Array.isArray(outcomeStorage)) continue;
+    try { run('mark-outcome-locations-synced', { functionKey: department, outcomeStorage, sharedFolders }); }
+    catch (error) { note('department', department, error.message); }
+  }
+}
+
 const holderRetired = (lists, seat) => Boolean(seat.holder) && lists.get('employees').some(item => item.employee === seat.holder && item.retiredAt);
 /** A regular seat goes when its AI employee retires. One still in Early was left by a computer that did not send that. */
 const leftBehind = (lists, seat) => !seat.removed && !['ceo', 'function-lead'].includes(seat.kind) && holderRetired(lists, seat);
@@ -214,7 +223,7 @@ function register({ config, company, from, to }) {
 }
 
 /** What Early keeps of the company itself, as its folder has it. */
-const companyFields = (early, companyId) => ({ name: early.name, earlyCompanyId: companyId, openedFromEarly: true,
+const companyFields = (early, companyId) => ({ name: early.name, earlyCompanyId: companyId, openedFromEarly: true, ...(Array.isArray(early.outcomeStorage) ? { outcomeStorage: early.outcomeStorage } : {}),
   ...Object.fromEntries(['timeZone', 'timeZoneSetAt', 'renamedAt'].filter(field => early[field]).map(field => [field, early[field]])) });
 
 /** Builds the company in `staging` from what Early sent, and returns what is not the same there. `then(org)` runs before that is checked. */
@@ -229,6 +238,7 @@ function build({ staging, company, ownerId, lists, texts, runIn, then = () => {}
   const org = data.load(['organization', 'organization.json']);
   requireThat(org.humans.some(person => person.id === ownerId), 'The company\'s owner could not be opened from Early, so nothing was changed');
   then(org);
+  bringInLocations(given);
   return compare({ lists, problems, records: run('migrate-records', { employees: lists.get('employees') }).records });
 }
 

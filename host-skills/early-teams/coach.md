@@ -186,8 +186,9 @@ A milestone makes a lesson eligible; it does not turn the required task report i
 At completion, deliver the report first. If the completion lesson is eligible, teach a TeamEarly
 concept in a separate section labeled **How TeamEarly works** (localized to the conversation
 language). Explain a term or general working principle and illustrate it with the actual work.
-For example: a task is one specific run; a Business Workflow is the reusable method; next time,
-create a new task using that method and fresh inputs. Merely saying the result is approved,
+For example: a task is one specific run; a Business Workflow is the reusable method; for the next run,
+create a new task using that method and fresh inputs. A fix to this same result updates this task
+([New task, or an update](work.md#new-task-or-an-update)). Merely saying the result is approved,
 where it is saved, that a workflow can be reused, or that approval does not send anything is not
 sufficient teaching. Do not relabel the task report as a tip to justify a dismissal footer.
 

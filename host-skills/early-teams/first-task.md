@@ -154,7 +154,7 @@ working artifact link, give the dashboard link labeled stale/unavailable as
 appropriate, and report the specific recovery instructions from the utility.
 Do not claim a successful refresh or withhold the completed result.
 
-A later request checks for an unfinished matching task first. Otherwise create
+A later request follows [New task, or an update](work.md#new-task-or-an-update). For a new run, create
 an approved new task using the saved workflow and fresh selected inputs. Load the
 effective instructions with `resume-task`. Do not rerun onboarding or silently
 reuse the first run's confidential inputs. A successful assisted first run is

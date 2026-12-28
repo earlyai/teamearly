@@ -43,8 +43,8 @@ rules still apply to other assistant actions.
 ## Multiple tasks in one conversation
 
 Keep persona, human and authorized integration preferences available across tasks, but track
-each assignment's ID, brief, outputs, status, approvals and next action separately. Check
-list-tasks before creating a duplicate. A new unrelated request adds a task, not an overwrite
+each assignment's ID, brief, outputs, status, approvals and next action separately. Before
+starting one, follow [New task, or an update](work.md#new-task-or-an-update). A new unrelated request adds a task, not an overwrite
 or implicit cancellation. Switch and resume by task ID; ask which task only when ambiguous.
 Show a short status list when useful, not the full menu after every message. Do not carry
 one task's approval, feedback or private inputs into another. This is conversational task

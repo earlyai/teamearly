@@ -28,6 +28,9 @@ Do this quietly. Go by the result:
 | `differs` | Say it only when the user's request is about one of them: "<name> can't be shown as it is now." with the reason in plain words |
 | `earlier`, `listing` with `saved` | A change from before is saved now. Say so once when the user was told that it was not known |
 | `earlier`, `listing` with `not-saved` | Name it once and say that it was not saved |
+| `filesWaiting: true`, or `earlier` with `files-waiting` | Say once: "It's saved for the team, but its files couldn't be added to <folder>. I kept them and will add them when the drive is back." They are added by a later refresh or save, also when the folder is connected again at another path. With a `reason`, say that instead of the drive being away, with what to do about it |
+| `earlier` with `files-lost` | Files that waited are gone from this computer before they reached the shared folder. Say so once, and offer to save a new version |
+| `earlier` with `files-added` | The files that waited are in their folder now. Say so once when the user was told that they waited |
 | `earlier`, `listing` with `unknown` | Name it once and say that Early didn't answer, so you'll check it again. Never say that it was or was not saved |
 | `listing` with `replaced` | Say once that a teammate has since chosen the opposite for <name>, so theirs stays, and that you can change it back |
 
@@ -56,7 +59,7 @@ team and nothing else has to be sent or checked (a revision of Early's in its re
 
 | The command says | What to do |
 | --- | --- |
-| The preview, the review or the record changed | Preview it again. When it shows the same change the user approved, save it without asking again. Otherwise show the difference and ask |
+| The preview, the review, the outcome or the record changed | Preview it again. When it shows the same change the user approved, save it without asking again. Otherwise show the difference and ask |
 | `… changed in Early since this computer last had it … Now: …` | Show what is there now and who approved it, beside the new text, and ask "Replace it?" Run the same command again only after a yes |
 | Teammates keep changing the same records, or others are saving | Run it again once, then tell the user |
 | It is not known whether this was saved | Tell the user at once that Early isn't answering and that you're trying once more. Then run exactly the same command with the same data again: it never saves twice. When it still isn't known, say "I couldn't confirm that this was saved. I'll check it before anything else." and refresh before the next change |
@@ -67,7 +70,7 @@ team and nothing else has to be sent or checked (a revision of Early's in its re
 | Early can't save or did not accept a record | Give its reason and offer to fix it |
 
 **Before an outcome summary or a new version of an outcome**, and when a task is resumed, refresh first, so a teammate's newer work is seen before it is replaced.
-When the summary in the task is no longer the one you drafted from, show the newer one.
+When the summary in the task is no longer the one you drafted from, show the newer one before you ask to replace it.
 
 **A result's files.** With `active.webUrl`, Early gets the task, its summary and the names of its files, not the files. "Saved for the whole team" never covers them:
 link those in `filesOnThisComputer` and say that they are on this computer. One that is `unavailable` is not on this computer: say so.

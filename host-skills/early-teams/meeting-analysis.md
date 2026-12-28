@@ -90,7 +90,8 @@ tracking is dormant.
    human review of the exact revision. The completed task links the analysis.
    Recommendations remain proposals.
    Reuse the outputId for corrections. If the task or a downstream step is
-   complete, start a new task before revising the meeting.
+   complete, start a new task before revising the meeting: a finished analysis is never updated in
+   place. Its task's summary and links can be ([New task, or an update](work.md#new-task-or-an-update)).
    For metadata-only corrections use intent "metadata", the original source key and
    unchanged analysis. Do not create an assignment or change historical attribution.
 

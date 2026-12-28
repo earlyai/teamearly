@@ -7,7 +7,7 @@ import path from 'node:path';
 import { knowledgePlace } from './department-knowledge.mjs';
 import { idOf } from './migrate-upload.mjs';
 import { recordVisible } from './outcome-visibility.mjs';
-import { digest, replaceFile, requireThat, stage, withRecoverableLock, writeStaged, writeUntouched } from './store.mjs';
+import { digest, replaceFile, requireThat, stage, withRecoverableLock, writeGuarded, writeStaged, writeUntouched } from './store.mjs';
 
 const MOST_RECORDS = 100;
 const MOST_BYTES = 4 * 1024 * 1024;
@@ -22,13 +22,13 @@ const FINISHED_MS = 24 * 60 * 60 * 1000;
 
 /** These add something or can't be undone, so the same command always means the change that was made already. */
 const ONCE = new Set(['add-person', 'hire', 'start-team', 'retire-employee', 'department-create', 'department-join', 'start-task', 'complete-step', 'close-task', 'task-feedback',
-  'save-output', 'repair-meeting', 'save-workflow-cleanup', 'save-workflow-migration', 'backfill-outcome-summaries']);
+  'save-output', 'save-update-outcome', 'repair-meeting', 'save-workflow-cleanup', 'save-workflow-migration', 'backfill-outcome-summaries']);
 
 /** The operations saved this way so far, by the name they run under. */
 export const DIRECT_OPERATIONS = new Set(['add-person', 'rename-company', 'save-workspace-timezone', 'department-create', 'department-update', 'department-assign-head',
   'department-storage', 'department-outcome-storage', 'department-join', 'hire', 'start-team', 'retire-employee', 'playbook', 'persona-profile', 'schedule',
   'save-context', 'save-workflow-cleanup', 'save-workflow-migration', 'start-task', 'complete-step', 'close-task', 'task-feedback', 'save-output', 'approve-output',
-  'save-outcome-summary', 'backfill-outcome-summaries', 'set-outcome-visibility', 'configure-meeting-workflow', 'repair-meeting']);
+  'save-outcome-summary', 'save-update-outcome', 'backfill-outcome-summaries', 'set-outcome-visibility', 'configure-meeting-workflow', 'repair-meeting']);
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -45,7 +45,7 @@ export function changedRecords({ before, after, rows, departments = {}, chosen, 
   requireThat(!refused, 'Early can\'t save ' + refused?.name + ': ' + refused?.reason + '. Nothing was saved');
 
   const changes = [], add = (record, data, more = {}) => changes.push({ id: idOf(record), name: record.name, body: { kind: record.kind, data, ...more } });
-  const fields = Object.fromEntries(['name', 'timeZone'].filter(field => before.company[field] !== after.company[field]).map(field => [field, after.company[field]]));
+  const fields = Object.fromEntries(['name', 'timeZone', 'outcomeStorage'].filter(field => !same(before.company[field], after.company[field])).map(field => [field, after.company[field]]));
   if (Object.keys(fields).length) add({ kind: 'company', name: after.company.name }, fields, { baseEtag: rows.get(idOf({ kind: 'company' }))?.etag });
 
   for (const record of after.records) {
@@ -78,10 +78,15 @@ export function changedRecords({ before, after, rows, departments = {}, chosen, 
   return changes;
 }
 
+/** What the user hears when files of a saved change wait; `waits` is what addFiles returned. */
+const waitingFiles = waits => waits ? { filesWaiting: true, ...(waits.reason ? { reason: waits.reason } : {}) } : {};
+/** The files that go in a shared folder, noted before the first is written, so that a later run finishes them if this one is stopped. */
+const noteWaiting = (waiting, requestId, command, writes) => writes.some(({ guard }) => guard) ? { ...waiting, [requestId]: { command } } : waiting;
+
 /** Sending a change to Early, and finishing one whose answer got lost; see saveDirectly for what is passed. */
-function sending({ file, refresh, post, state, remember, pluginVersion, wait = pause }) {
+function sending({ file, refresh, post, state, remember, pluginVersion, rootOf = () => undefined, refused, wait = pause }) {
   const locked = callback => withRecoverableLock(file + '.lock', callback);
-  removeLeftHeld(file, state().pending);
+  removeLeftHeld(file, { ...state().pending, ...state().waiting });
   /** `item` is a change that was finished without its own command, which still has to hear that it is saved. */
   const forget = (requestId, item) => {
     locked(() => {
@@ -90,13 +95,36 @@ function sending({ file, refresh, post, state, remember, pluginVersion, wait = p
         .filter(([, { at }]) => Date.now() - at < FINISHED_MS));
       remember({ ...now, pending, finished });
     });
-    fs.rmSync(heldFile(file, requestId), { force: true });
+    if (!state().waiting?.[requestId]) fs.rmSync(heldFile(file, requestId), { force: true });
   };
+  /**
+   * Writes the files of a saved change that go in a shared folder, and returns whether some have to wait until it is there
+   * again. They stay in the held file; `command` says whose they are. Runs while the copy is locked. `rootOf(storageId)` is
+   * where a shared folder is connected now, which can be another path than when they were saved. `refused(write)` checks
+   * whose folder it is, as a save does: that can have changed while the files waited or Early answered.
+   */
+  const addFiles = (requestId, command, writes) => {
+    const left = writeGuarded(writes.map(write => movedTo(rootOf(write.storageId), write)), refused), now = state(), { [requestId]: before, ...others } = now.waiting ?? {};
+    if (left.length) hold(file, requestId, left);
+    if (left.length || before) remember({ ...now, waiting: left.length ? { ...others, [requestId]: { command } } : others });
+    if (!left.length && before) fs.rmSync(heldFile(file, requestId), { force: true });
+    return left.length > 0 && { reason: left.find(({ reason }) => reason)?.reason };
+  };
+  /**
+   * Tries the files that wait for their folder again: [{operation, status, reason?}], `files-added`, `files-waiting`, or
+   * `files-lost` when what was held is gone from this computer.
+   */
+  const addWaiting = () => Object.keys(state().waiting ?? {}).length === 0 ? [] : locked(() => Object.entries(state().waiting ?? {})
+    .map(([requestId, { command }]) => {
+      const held = readHeld(file, requestId), waits = addFiles(requestId, command, held);
+      return { operation: command, status: waits ? 'files-waiting' : held.length ? 'files-added' : 'files-lost', ...(waits.reason ? { reason: waits.reason } : {}) };
+    }));
   /** Early has the records of this change. What it does not keep, such as an outcome's files, is written from what was held. */
-  const bringIn = async (requestId, writes, item) => {
+  const bringIn = async (requestId, command, writes, item) => {
     await refresh();
-    locked(() => writeUntouched(writes));
+    const waits = locked(() => { writeUntouched(writes); return addFiles(requestId, command, writes); });
     forget(requestId, item);
+    return waits;
   };
   /** A change finished without its own command, with its records as this save left them. */
   const left = (item, reply) => ({ ...item, etags: Object.fromEntries(reply.results.map(result => [idOf(result), result.etag])) });
@@ -120,7 +148,7 @@ function sending({ file, refresh, post, state, remember, pluginVersion, wait = p
       }
     }
   };
-  return { locked, forget, bringIn, left, send };
+  return { locked, forget, addFiles, addWaiting, bringIn, left, send };
 }
 
 /**
@@ -128,9 +156,9 @@ function sending({ file, refresh, post, state, remember, pluginVersion, wait = p
  * such as an outcome's files. One that Early still does not answer waits, and never stops the refresh.
  */
 export async function finishSaves(options) {
-  const { forget, bringIn, left, send } = sending(options), { file, state } = options, earlier = [];
+  const { forget, addWaiting, bringIn, left, send } = sending(options), { file, state } = options, earlier = addWaiting();
   for (const [requestId, item] of Object.entries(state().pending ?? {})) {
-    let status, reply;
+    let status, reply, filesWaiting = false;
     try {
       reply = await send(requestId, item.records, true);
       status = reply.status === 'saved' ? 'saved' : 'not-saved';
@@ -138,8 +166,8 @@ export async function finishSaves(options) {
       if (error.status === 401) throw error;
       status = state().pending?.[requestId] ? 'unknown' : 'not-saved';
     }
-    if (status === 'saved') await bringIn(requestId, readHeld(file, requestId), left(item, reply)); else if (status === 'not-saved') forget(requestId);
-    earlier.push({ operation: item.command, status });
+    if (status === 'saved') filesWaiting = await bringIn(requestId, item.command, readHeld(file, requestId), left(item, reply)); else if (status === 'not-saved') forget(requestId);
+    earlier.push({ operation: item.command, status, ...waitingFiles(filesWaiting) });
   }
   return earlier;
 }
@@ -154,16 +182,18 @@ export async function finishSaves(options) {
  * {name, value, now}. It is only replaced as this computer had it.
  */
 export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, brief, replaced = () => undefined, ...options }) {
-  const { file, refresh, state, remember } = options, { locked, forget, bringIn, left, send } = sending(options);
+  const { file, refresh, state, remember } = options, { locked, forget, addFiles, addWaiting, bringIn, left, send } = sending(options);
   const seen = replaced();
 
   // What an earlier run could not finish comes first: Early answers the same request as it did then.
-  const earlier = [];
+  const earlier = addWaiting().filter(({ status }) => status !== 'files-waiting');
   for (const [requestId, item] of Object.entries(state().pending ?? {})) {
     const reply = await send(requestId, item.records, true), mine = item.operation === operation;
-    if (reply.status === 'saved') await bringIn(requestId, readHeld(file, requestId), mine ? undefined : left(item, reply)); else forget(requestId);
-    if (!mine) earlier.push({ operation: item.command, status: reply.status === 'saved' ? 'saved' : 'not-saved' });
-    else if (reply.status === 'saved') return { ...item.result, ...(earlier.length ? { earlier } : {}) };
+    let filesWaiting = false;
+    if (reply.status === 'saved') filesWaiting = await bringIn(requestId, item.command, readHeld(file, requestId), mine ? undefined : left(item, reply)); else forget(requestId);
+    const waits = waitingFiles(filesWaiting);
+    if (!mine) earlier.push({ operation: item.command, status: reply.status === 'saved' ? 'saved' : 'not-saved', ...waits });
+    else if (reply.status === 'saved') return { ...item.result, ...waits, ...(earlier.length ? { earlier } : {}) };
   }
   // A refresh or another command finished this one meanwhile. It says so once; after that the same command is a new change.
   // It is a new change too when its records were changed since, such as when the user goes back to an earlier value.
@@ -194,14 +224,20 @@ export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, 
       requireThat(!unlike, unlike?.name + ' is not here as Early has it, so it can\'t be changed from this computer. Nothing was saved');
       const done = { ...result, ...(earlier.length ? { earlier } : {}) };
       if (!changes.length) {
-        requireThat(locked(() => writeStaged(writes)), 'The company changed on this computer meanwhile; try again');
-        return done;
+        const requestId = randomUUID(), command = operation.split(' ')[0];
+        const waits = locked(() => {
+          requireThat(writeStaged(writes), 'The company changed on this computer meanwhile; try again');
+          const now = state(), waiting = noteWaiting(now.waiting, requestId, command, writes);
+          if (waiting !== now.waiting) { hold(file, requestId, writes); remember({ ...now, waiting }); }
+          return addFiles(requestId, command, writes);
+        });
+        return { ...done, ...waitingFiles(waits) };
       }
       const records = changes.map(change => change.body), requestId = randomUUID();
       requireThat(records.length <= MOST_RECORDS && Buffer.byteLength(JSON.stringify(records)) <= MOST_BYTES,
         'This changes ' + records.length + ' records, more than Early saves at once, so nothing was saved; make the change in smaller parts');
       // First what the change needs to be finished later, then that there is something to finish.
-      replaceFile(heldFile(file, requestId), JSON.stringify(writes.map(({ content, ...write }) => ({ ...write, content: content === null ? null : Buffer.from(content).toString('base64') }))));
+      hold(file, requestId, writes);
       locked(() => remember({ ...state(), pending: { ...state().pending, [requestId]: { operation, command: operation.split(' ')[0], records, result } } }));
       const reply = await send(requestId, records);
       if (reply.status === 'saved') {
@@ -212,25 +248,35 @@ export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, 
           const etags = { ...now.etags };
           for (const item of reply.results) if (item.etag) etags[idOf(item)] = item.etag; else delete etags[idOf(item)];
           const { [requestId]: _done, ...pending } = now.pending ?? {};
-          remember({ ...now, etags, pending, departments: withStorage(now.departments, records) });
-          return true;
+          const command = operation.split(' ')[0], waiting = noteWaiting(now.waiting, requestId, command, writes);
+          remember({ ...now, etags, pending, ...(waiting ? { waiting } : {}), departments: withStorage(now.departments, records) });
+          return { waits: addFiles(requestId, command, writes) };
         });
-        if (written) fs.rmSync(heldFile(file, requestId), { force: true }); else await bringIn(requestId, writes);
-        return done;
+        const waits = written ? written.waits : await bringIn(requestId, operation.split(' ')[0], writes);
+        if (written && !waits) fs.rmSync(heldFile(file, requestId), { force: true });
+        return { ...done, ...waitingFiles(waits) };
       }
       forget(requestId);
       const wrong = reply.results.findIndex(item => item.status === 'invalid');
       if (!reply.results.some(item => item.status === 'conflict')) {
-        throw new Error('Early did not accept ' + (changes[wrong]?.name ?? 'the change') + (reply.results[wrong]?.message ? ': ' + reply.results[wrong].message.replace(/\.+$/, '') : '') + '. Nothing was saved');
+        throw Object.assign(new Error('Early did not accept ' + (changes[wrong]?.name ?? 'the change') + (reply.results[wrong]?.message ? ': ' + reply.results[wrong].message.replace(/\.+$/, '') : '') + '. Nothing was saved'), reply.results[wrong]?.code ? { code: reply.results[wrong].code } : {});
       }
     }
     requireThat(tries < TRIES, 'Teammates keep changing the same records, so nothing was saved; try again in a moment');
   }
 }
 
+/** A department's places for outcomes, after Early saved them: it keeps the shared path of one that was sent without it. */
+const withPaths = (known, sent) => Array.isArray(sent) ? sent.map(place => {
+  const { path: shared, drive } = 'path' in place ? place : known?.find?.(({ id }) => id === place.id) ?? {}, { path: _path, drive: _drive, ...rest } = place;
+  return shared ? { ...rest, path: shared, drive } : rest;
+}) : sent;
 /** Where Early keeps each department's files, after it saved these records. */
-const withStorage = (departments, records) => records.filter(({ kind }) => kind === 'department').reduce((all, { data }) => ({ ...all, [data.department]: { ...all?.[data.department],
-  ...Object.fromEntries(['knowledgeStorage', 'outcomeStorage'].filter(field => data[field] !== undefined).map(field => [field, data[field]])) } }), departments);
+const withStorage = (departments, records) => records.filter(({ kind }) => kind === 'department').reduce((all, { data }) => {
+  const known = all?.[data.department], { knowledgeStorage, outcomeStorage } = data;
+  return { ...all, [data.department]: { ...known, ...(knowledgeStorage !== undefined ? { knowledgeStorage } : {}),
+    ...(outcomeStorage !== undefined ? { outcomeStorage: withPaths(known?.outcomeStorage, outcomeStorage) } : {}) } };
+}, departments);
 
 /** The choices to list or hide an outcome among the changes whose answer from Early got lost: {outputId: visible}. */
 export const unfinishedChoices = pending => new Map(Object.values(pending ?? {}).filter(item => item.command === 'set-outcome-visibility')
@@ -238,6 +284,14 @@ export const unfinishedChoices = pending => new Map(Object.values(pending ?? {})
 
 /** Where a change waits while it is not known whether Early saved it; beside what this computer knows of the copy. */
 const heldFile = (file, requestId) => file.replace(/\.json$/, '') + '-' + requestId + '.held';
+/** A held change in a shared folder, at the path where that folder is connected now. */
+function movedTo(root, write) {
+  if (!root || !write.guard || root === write.root) return write;
+  const at = place => path.join(root, path.relative(write.root, place));
+  return { ...write, root, file: at(write.file), guard: at(write.guard) };
+}
+const hold = (file, requestId, writes) => replaceFile(heldFile(file, requestId),
+  JSON.stringify(writes.map(({ content, ...write }) => ({ ...write, content: content === null ? null : Buffer.from(content).toString('base64') }))));
 const readHeld = (file, requestId) => {
   const held = heldFile(file, requestId);
   return !fs.existsSync(held) ? [] : JSON.parse(fs.readFileSync(held, 'utf8')).map(write => ({ ...write, content: write.content === null ? null : Buffer.from(write.content, 'base64') }));

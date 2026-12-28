@@ -36,6 +36,14 @@ export const saveCount = () => saves;
 
 // Changes held in memory instead of written: path -> its new content, or null when removed. Only while stage() runs.
 let staged;
+// What must be there before anything is written in a folder outside the workspace, such as a shared drive: its path -> {root, guard, storageId}.
+let guards;
+
+/**
+ * Changes held in memory for this folder are written only while `guard`, a file or folder in it, is there; see writeGuarded.
+ * `storageId` is the place it is connected for, so that they still find it after it is connected again at another path.
+ */
+export function guardFolder(root, guard, storageId) { if (staged) guards.set(guard, { root, guard, storageId }); }
 
 /**
  * Runs `callback` with every change to a workspace, or to this computer's settings, held in memory: reads see the
@@ -44,12 +52,17 @@ let staged;
 export function stage(callback) {
   requireThat(!staged, 'Changes are already being prepared');
   staged = new Map();
+  guards = new Map();
   try {
     const result = callback();
     requireThat(typeof result?.then !== 'function', 'Only an operation that finishes at once can be prepared');
-    const writes = [...staged].map(([file, content]) => ({ file, content, before: onDisk(file) }));
+    // One drive can hold several storages: each file goes with the one whose own folder it is in.
+    const within = (file, { guard }) => file.startsWith(path.dirname(guard) + path.sep) ? path.dirname(guard).length : 0;
+    const guardOf = file => [...guards.values()].filter(({ root, guard }) => file !== guard && file.startsWith(root + path.sep))
+      .sort((a, b) => within(file, b) - within(file, a))[0];
+    const writes = [...staged].map(([file, content]) => ({ file, content, before: onDisk(file), ...guardOf(file) }));
     return { result, writes };
-  } finally { staged = undefined; }
+  } finally { staged = undefined; guards = undefined; }
 }
 
 /** Whether changes are being held in memory right now. */
@@ -69,8 +82,9 @@ export function heldIn(dir) {
 
 const onDisk = file => stat(file)?.isFile() ? digest(fs.readFileSync(file)) : null;
 
-/** Writes what stage() held back. Returns false, with nothing written, when one of the files changed since. */
-export function writeStaged(writes) {
+/** Writes what stage() held back in the workspace. Returns false, with nothing written, when one of the files changed since. */
+export function writeStaged(all) {
+  const writes = all.filter(({ guard }) => !guard);
   if (writes.some(({ file, before }) => onDisk(file) !== before)) return false;
   writes.forEach(put);
   return true;
@@ -78,7 +92,50 @@ export function writeStaged(writes) {
 
 /** Writes only those whose file is still as it was: after a refresh, what Early does not keep, such as an outcome's files. */
 export function writeUntouched(writes) {
-  for (const write of writes) if (onDisk(write.file) === write.before) put(write);
+  for (const write of writes) if (!write.guard && onDisk(write.file) === write.before) put(write);
+}
+
+/**
+ * Writes what stage() held back in a folder outside the workspace, and returns what has to wait: a drive that is not
+ * connected has no such folder, and making it would leave the files where nobody looks for them. A folder that takes no
+ * files right now is waited for too. A file that changed there since is left as it is; when that is a saved version's
+ * own file, which nothing else may write, this one waits. Each that waits says why in `reason`, unless its folder is away.
+ * `refused(write)` is asked just before each one is written, and says why its folder may not be used, if so.
+ */
+export function writeGuarded(writes, refused = () => undefined) {
+  return writes.flatMap(({ reason: _before, ...write }) => {
+    if (!write.guard) return [];
+    try {
+      if (!stat(write.guard)) return [write];
+      const reason = refused(write);
+      if (reason) return [{ ...write, reason }];
+      const now = onDisk(write.file);
+      if (now === write.before) put(write);
+      else if (path.basename(path.dirname(write.file)) === 'revisions' && write.content !== null && now !== digest(write.content)) {
+        return [{ ...write, reason: 'Another ' + path.basename(write.file) + ' is in its place. Move it away to add this one.' }];
+      }
+      return [];
+    } catch (error) { return [{ ...write, reason: 'The folder is there, but it takes no files right now (' + (error.code ?? error.message) + ').' }]; }
+  });
+}
+
+/**
+ * Writes everything stage() held back at once, for a save that can't wait for a folder. Returns false, with nothing
+ * written, when one of the files changed since, and throws, with every file as it was, when one of them can't be written.
+ */
+export function writeAll(writes) {
+  if (writes.some(({ file, before }) => onDisk(file) !== before)) return false;
+  const old = writes.map(({ file, before }) => before === null ? null : fs.readFileSync(file));
+  try {
+    requireThat(!writeGuarded(writes).length, 'The shared folder can\'t be reached, so nothing was saved; try again when it is back');
+    return writeStaged(writes);
+  } catch (error) {
+    writes.forEach(({ file, content, before }, index) => {
+      // One that can't be put back doesn't stop the others.
+      try { if (onDisk(file) !== before) put({ file, content: old[index] }); } catch { /* the error below says that the save failed */ }
+    });
+    throw error;
+  }
 }
 
 function put({ file, content }) {

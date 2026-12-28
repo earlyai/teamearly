@@ -6,9 +6,9 @@ For an unfamiliar or mismatched method, follow [the first-task flow](first-task.
 
 Track execution, not conversation. This applies to every persona and workflow,
 including direct natural-language requests. Help, loading, navigation, previews
-and administrative corrections are not assignments. Before producing work,
-check list-tasks and resume the matching approved assignment; if none matches,
-get the plan approved as in [Plan the task](#plan-the-task).
+and administrative corrections are not assignments. Before producing work, decide
+[whether it is a new task or an update](#new-task-or-an-update); for a new one, get the plan
+approved as in [Plan the task](#plan-the-task).
 
 **Before execution:** immediately after approval, call `start-task` (or `resume-task` for
 an existing approved assignment) and confirm the returned task and producing step IDs before
@@ -25,6 +25,25 @@ offer a reviewed update to the same workflow when a reusable correction emerges.
 Use [feedback scope](scoped-training.md) when the user wants to teach a correction
 or the scope is unclear. Deliver the current result if the user leaves the
 workflow unchanged. Route work outside the remit through work routing.
+
+### New task, or an update
+
+Decide this before work starts, and again before an outcome is saved. Go by what the user asked for;
+then look with `find-task` (words that name the result, the link they gave, this conversation's session). When it finds nothing
+for something the user says is there, look in `list-tasks` before you call it new.
+
+| What the user wants | What to do |
+| --- | --- |
+| A task or its result that they name, or continue in this conversation, fixed, refreshed or moved to a new link | Unfinished: continue it with `resume-task`. Finished: [update it](#update-a-finished-task) |
+| A different result, another period, customer or language, a repeat run, or work that needs its own plan, reviewer or AI employee | Start a new task, also when an earlier one is alike |
+| Not clear: only the link, or the subject and owner, match, or several tasks fit | Ask |
+
+A matching link alone never proves that it is the same task.
+"Fix the typo in the pricing page we finished" and "The report moved to Drive, here's the new link" are updates.
+"Do the monthly summary for January" and "Write a Hebrew version of the one-pager" are new tasks. "Work on the pricing page again" is not clear.
+
+Ask once, before any work, with the choices "Update it" and "Start a new task": **Is this an update to "Pricing page" (finished Dec 12), or a new task?**
+Use the match's `title` and `finishedOn` (leave the date out when it is null). When several fit, name up to three, latest first.
 
 **Load a persona** (e.g. “Load Shira”, “Work with Shira”, or a persona name passed to work):
 
@@ -140,6 +159,10 @@ Preview a plan first for anything else, or when the user asks to see it.
    For outputs, show `link` when a revision has one. Say plainly when an output revision is
    `unavailable` (not brought in yet), has `contentUnavailable` (only its latest text is in Early),
    or has `filesUnavailable` (its supporting files stay where it was saved); carry on with what is here.
+   When it has `fileProblems`, tell the user each `message` as it is, and never that a file was deleted
+   or that the folder isn't connected. Never work from the text of a file that `differs`. A file that is
+   `office-differs` can be opened from its `link`: say its note with it. When a file is `missing` or
+   `differs`, ask the user to check that the drive has finished syncing, then read it again.
    Surface any contextIssues and pause the affected work until the human resolves it;
    never broaden a missing section to the entire document.
    Ask for a source only if the next decision needs one. Each returned colleague entry names its workflow and
@@ -222,15 +245,28 @@ Preview a plan first for anything else, or when the user asks to see it.
    below separate from a labeled **How TeamEarly works** educational section. Never attach a
    coaching-dismissal prompt to the task report; only actual education with `showDismissalPrompt:true` gets that prompt.
    Do not repeat completed review or workflow-save questions.
-   A change after approval is a new request under the same rules: start a new task and save a new
-   revision of the same output ID; the approved version stays until the new one is approved. “Make it
-   an outcome” for a seen working result saves its content as a new `deliverable` output (approving a
+   A change to a finished result follows [New task, or an update](#new-task-or-an-update); the approved
+   version stays until the new one is approved. “Make it an outcome” for a seen working result saves its content as a new `deliverable` output (approving a
    working output never lists it) on a new task, and approves it in the same turn.
    Verify the saved revision and return its dashboard and direct local links (with `active.webUrl`, those in `filesOnThisComputer`). For a reusable
    method, give a phrase with the actual persona and workflow names to run it again.
    Report failed registration or refresh. Analyze-only and preview-only requests save no deliverable.
 5. In another session, select the same workspace and resume-task with the ID, not a chat link.
    Report any changed context or inconsistent records; do not silently repair or overwrite them.
+
+### Update a finished task
+
+For the same result, fixed, refreshed or moved, on its own task. The task stays complete, with its completion date.
+
+1. Only the task's owner can approve it. With `canUpdate: false`, name the owner, say that they can approve the update, and offer a new task instead. With null, find out who this is first.
+2. `resume-task`, and do the work. Don't use `start-task` or `save-output`. A new version takes the place of the same result (`version`, with its `outputId`): keep its file names. When only the link or
+   the text of the summary changes, leave `version` out.
+3. Run `update-outcome` without `--confirm`. Show the owner the new version and, exactly as in `after`, the TL;DR, summary, links and file names, and say what they replace. A link is an https address where the
+   result is now; a file that is only on a computer goes in `files` by name, and is never described as saved in the dashboard. Ask once "**Update this outcome?**", with "Update it" and "Change it".
+4. After a yes to exactly this, run it with the same data, its `reviewToken` and `--confirm`. When it says that the outcome changed, show what is there now and preview again. Then say that the outcome was
+   updated and the earlier version is kept, and give the links as after any approval.
+
+When it is refused because the result needs another person's review, belongs to a later task or is a meeting analysis, say why and follow what it says.
 
 ### Close a finished task
 
@@ -286,7 +322,7 @@ when a deliverable still needs approval, record that approval separately with ap
 the task completes when it is recorded. Only once a result returns `taskCompletedNow: true` say the
 task is complete. A change request is revised and shown again with the same question.
 Only the task owner approves it; if someone else is in the session, show the draft and say the
-owner approves it. Saving again replaces the earlier summary. If a deliverable changes after its
+owner approves it. To change the summary of a finished task, [update it](#update-a-finished-task). If a deliverable changes after its
 summary was approved (a new revision, or the owner changes it before approving it), save-output
 clears that approval (`outcomeSummaryCleared: true`): redraft the summary to match and ask the
 **Complete the task** question again. The summary is saved with the task, so

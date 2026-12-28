@@ -53,6 +53,21 @@ export const companyReviewToken=({name,ownerName,timeZone,path:folder=null,makeD
   digest(JSON.stringify(['create-company',name,ownerName,timeZone??null,folder,makeDefault===true,...(where?[where]:[])]));
 export const COMPANY_PREVIEW_NEXT='Nothing is created yet, in Early either. Show this setup, end your reply with one question asking for approval, '+
   'and wait for the user\'s answer. A request that already gave every detail, or said not to ask, is not approval: never save in the same turn as this preview. Only then save with this reviewToken and --confirm.';
+/** Added to the texts below: [before saving, after it]. */
+const MORE_NEXT=[
+];
+/** The same, for a company that starts in a folder where Early can be signed in to: saving it gives it to the whole team, so the question has to say so. */
+const mayGoToEarly=({local,existing}={},earlyOn=false)=>earlyOn && local!==true && existing===undefined;
+export const companyPreviewNext=(args,earlyOn)=>(mayGoToEarly(args,earlyOn)
+  ?'Before you show this, find out whether the user is signed in to Early: load the tools whoami, get_company and create_company together, then call whoami and get_company (with ifExists: true). Signed in, and the team has no company there yet: '+
+    'the question must say that everyone on their Early team will get this company, and name the signed-in email as the account that will own it; after their yes, call create_company with this company\'s name before you save here. '+
+    'Signed in, and the team has a company: the user joins that one instead. Not signed in: ask only whether to create it. '+(MORE_NEXT[0]??'')
+  :'')+COMPANY_PREVIEW_NEXT;
+/** What is left after saving such a company here: the team has it only once Early does. */
+export const companySavedNext=(args,earlyOn)=>mayGoToEarly(args,earlyOn)
+  ?{next:'This saved the company on this computer; it is not linked to Early yet. If the user is signed in to Early and get_company or create_company already returned this company, create nothing more there. '+
+    'If neither did, their team must have it too: load create_company and call it with this company\'s name now. Then finish step 7 of host-skills/early-teams/early-company.md (link it, time zone, owner) before you reply. '+(MORE_NEXT[1]??'')}
+  :{};
 export function requireReviewedCompany(args,reviewToken) {
   requireThat(args.reviewToken===reviewToken,args.reviewToken===undefined
     ?'Nothing was created. Run this without --confirm, show the user the setup and wait for their approval; then save with its reviewToken. A request that gave every detail, or said not to ask, is not approval'
@@ -63,7 +78,7 @@ export function requireReviewedCompany(args,reviewToken) {
  * this computer (`local`) or the team already has it there, kept in step with a folder (`existing`). */
 export const addsInEarly=(args,startsInEarly)=>args.action==='add' && startsInEarly && args.local!==true && args.existing===undefined;
 
-export function companyOperation(args,{config,confirmed,openWorkspace,createCompany,personNamed,personWithId,continuesIn=()=>undefined,startsInEarly=false,webUrl=()=>undefined,checkNew=()=>{},addInEarly}) {
+export function companyOperation(args,{config,confirmed,openWorkspace,createCompany,personNamed,personWithId,continuesIn=()=>undefined,startsInEarly=false,earlyOn=false,webUrl=()=>undefined,checkNew=()=>{},addInEarly}) {
   const action=args.action??'list';
   requireThat(['list','add','join','use','open'].includes(action),'Use company list, add, join, use or open');
   requireThat(!(args.local && args.existing!==undefined),'Use local or existing, not both');
@@ -168,13 +183,13 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
       const makeDefault=args.makeDefault??firstCompany;
       const reviewToken=companyReviewToken({...args,path:requested,makeDefault,where:args.local?'here':args.existing?'existing '+args.existing:undefined});
       if(!confirmed) return {...eligibleWelcome(true,args.language,!firstCompany),status:'preview',action,name:args.name,ownerName:args.ownerName,
-        path:requested,makeDefault,reviewToken,next:COMPANY_PREVIEW_NEXT};
+        next:companyPreviewNext(args,earlyOn),path:requested,makeDefault,reviewToken};
       requireReviewedCompany(args,reviewToken);
       const created=createCompany({...args,makeDefault:false},requested);
       const entry={id:created.company.id,name:created.company.name,workspace:created.workspace,humanId:created.owner.id};
       companies.push(entry);
       replaceFile(config,JSON.stringify({...settings,companies,...(makeDefault?{defaultWorkspace:entry.workspace,defaultCompanyId:entry.id}:{})},null,2)+'\n');
-      return {...created,status:'saved',savedDefault:makeDefault,...onboardingHandoff(entry.id,'new-company','company-context')};
+      return {...companySavedNext(args,earlyOn),...created,status:'saved',savedDefault:makeDefault,...onboardingHandoff(entry.id,'new-company','company-context')};
     }
     const {company,data}=openWorkspace(requested);
     const moved=continuesIn(data.root,company.id);
