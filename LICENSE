@@ -1,29 +1,32 @@
-# TeamEarly Plugin License
+TeamEarly Plugin: Beta License
 
-Copyright © 2026 Early Technologies Inc. (“Early”). All rights reserved.
+Copyright (c) 2026 Early Technologies Inc. All rights reserved.
 
-This license covers the TeamEarly plugin for Claude Code, Codex and other supported environments, including its code, bundled instructions, skills and documentation (the “Plugin”). Early and its licensors retain ownership of the Plugin.
+This repository contains the TeamEarly plugin ("the Software"), provided by Early Technologies Inc.
+("Early") as a beta.
 
-## 1. Installation and access
+1. Permission to use. You may install and run the Software, unmodified, only to use Early's
+   services with your own Early account.
 
-You may inspect, download and install an unmodified copy of the Plugin and run it to sign in. To work in TeamEarly, you must have an active account and access to the virtual workspace you create or join.
+2. Restrictions. Except as this license allows, or as applicable law permits despite this
+   restriction, you may not copy, modify, distribute, sublicense, sell or publish the Software,
+   create derivative works of it, or use it to build a competing product or service.
 
-Early grants you a limited, non-exclusive, non-transferable, non-sublicensable license to use the Plugin solely with TeamEarly for your own work and shared projects, within the applicable plan and for as long as your access is authorized. This includes copies necessary to install and update the Plugin.
+3. Early's services. Your use of Early's services through the Software is governed by Early's
+   Terms of Use (https://www.startearly.ai/terms-of-use) and Privacy Policy
+   (https://www.startearly.ai/privacy-policy).
 
-## 2. Customization and restrictions
+4. Beta. The Software is a beta. It may change, break or be withdrawn at any time, and Early may
+   end this license on notice, including by publishing a new version of it in this repository.
 
-You may create and customize AI employees, workflows and organizational knowledge through TeamEarly’s supported features. This permission does not extend to changing the Plugin itself.
+5. No warranty. The Software is provided "as is", without warranty of any kind, express or
+   implied, including fitness for a particular purpose and non-infringement.
 
-Except as expressly permitted by the applicable agreement or mandatory law, you may not modify the Plugin, create derivative versions, redistribute, publish, sell or sublicense it, use it to develop a competing product, remove ownership notices or bypass authentication, security or usage limits.
+6. Limitation of liability. To the fullest extent the law allows, Early is not liable for any
+   indirect, incidental, special or consequential damages, or for lost data or profits, arising
+   from the Software or its use.
 
-Public access does not make the Plugin open source. This license preserves rights granted under the repository host’s terms, including viewing and forking on GitHub. Third-party components remain subject to their own licenses.
+7. Ownership. Early and its licensors keep all rights, title and interest in the Software that
+   this license does not expressly grant. No trademark rights are granted.
 
-## 3. Service terms and end of access
-
-The TeamEarly Terms of Service or the applicable signed agreement with Early or its affiliate governs service access, data, warranties and liability. A signed agreement prevails in case of conflict. This license does not change rights in customer data, outputs or eligible customized files.
-
-When your authorization ends, stop using the Plugin for that workspace and disconnect its credentials. When you no longer have any authorized use, remove installed copies and accompanying documentation as required by the applicable agreement.
-
----
-
-Questions: contact Early at [support@startearly.ai](mailto:support@startearly.ai).
+Questions: contact Early through https://www.startearly.ai.
