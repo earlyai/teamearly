@@ -1,0 +1,77 @@
+// Choosing the folder where a whole team keeps its outcomes: the company's here, a department's in outcome-storage.mjs.
+// Early gets only the shared path and the drive's name; where the folder is on this computer goes to the user's config.json.
+import {connectChosen,isApart} from './outcome-connect.mjs';
+import {companyFolderId,departmentsWith,folderIdProblem,nameCompanyFolder,nameDepartmentFolder} from './outcome-storage.mjs';
+import {driveName,takesFiles,teamFolder} from './shared-drives.mjs';
+import {digest,id,json,requireThat} from './store.mjs';
+
+const CLOSED='The shared folder can\'t be changed right now. Outcomes are still saved where they were. Nothing was changed.';
+/** What the user hears for a code that Early refuses a list of places with. */
+export const REFUSED_PLACE={owner_or_admin_required:'Only the company\'s owner or a team admin can change this folder. Nothing was changed.',
+  location_in_other_list:'This folder is already used for other outcomes of this company. Choose another one. Nothing was changed.',
+  locations_invalid:'Early has no room for another folder in this list. Nothing was changed.'};
+const shown=place=>place ? {path:place.path,drive:place.drive,driveName:driveName(place.drive)} : null;
+
+/**
+ * Sets, changes or turns off the company's shared folder: {root, driveRoot?} or {off: true}. Without `reviewToken` it is a
+ * preview. `available` says that Early keeps such folders now. The folder's ID file and this computer's connection are
+ * not written here: see prepareFolder and folderSaved.
+ */
+export function chooseCompanyFolder(data,company,args,{available}) {
+  const {root,driveRoot,off,reviewToken}=args,isOff=off===true;
+  requireThat(Object.keys(args).every(field=>['root','driveRoot','off','reviewToken'].includes(field)) && (isOff ? root===undefined && driveRoot===undefined : off===undefined && root!==undefined),
+    'Pass root, the folder, with driveRoot when it is asked for; or turn the folder off');
+  requireThat(available,CLOSED);
+  const list=Array.isArray(company.outcomeStorage) ? company.outcomeStorage : [],before=list.find(place=>place.default===true);
+  let after=null,folder,storageId;
+  if(isOff) requireThat(before,company.name+' doesn\'t have a shared folder now, so there is nothing to turn off');
+  else {
+    folder=teamFolder({root,driveRoot});
+    if(folder.status) return folder;
+    requireThat(isApart(data,folder.root),'Outcome storage must be outside the company folder and its ancestors');
+    requireThat(takesFiles(folder.root),'This folder takes no files from this computer. Choose one that you can edit. Nothing was changed');
+    storageId=companyFolderId(folder.root,company);
+    const problem=folderIdProblem(list,folder,storageId);
+    requireThat(!problem,problem);
+    requireThat(!storageId || !departmentsWith(data,storageId).length,REFUSED_PLACE.location_in_other_list);
+    after={path:folder.path,drive:folder.drive};
+  }
+  // An ID that Early doesn't list yet is from a try that it didn't take: what the user approved is the same.
+  const token=digest(json(['company-outcomes-folder',company.id,list,isOff,folder ?? null,list.find(place=>place.id===storageId)?.id ?? null]));
+  const notes=['whole-team',...(isOff ? [] : ['drafts-visible']),...(before && before.id!==storageId ? ['files-stay'] : []),...(folder?.personal ? ['personal-area'] : [])];
+  const onThisComputer=folder && {root:folder.root,driveRoot:folder.driveRoot};
+  if(reviewToken===undefined) return {status:'preview',before:shown(before),after:shown(after),...(onThisComputer ? {onThisComputer} : {}),notes,reviewToken:token};
+  requireThat(reviewToken===token,'The shared folder changed since the preview, so nothing was changed. Preview and approve again');
+  if(isOff) {
+    data.write(['company.json'],json({...company,outcomeStorage:list.map(place=>({...place,default:false}))}));
+    return {status:'saved',before:shown(before),after:null,notes};
+  }
+  storageId??=id('storage');
+  const place={id:storageId,...after,default:true},others=list.map(item=>item.id===storageId ? place : {...item,default:false});
+  data.write(['company.json'],json({...company,outcomeStorage:others.includes(place) ? others : [...others,place]}));
+  return {status:'saved',storageId,before:shown(before),after:shown(after),onThisComputer,notes};
+}
+
+/** What a new company's folder will be, before there is a company: {path, drive, …} as its preview shows it, or needs-drive-root. */
+export function folderForNewCompany(args) {
+  requireThat(args && typeof args==='object' && !Array.isArray(args) && Object.keys(args).every(field=>['root','driveRoot'].includes(field)),'outcomesFolder takes root and driveRoot');
+  const folder=teamFolder(args);
+  if(folder.status) return folder;
+  requireThat(takesFiles(folder.root),'This folder takes no files from this computer. Choose one that you can edit. Nothing was created');
+  return {...shown(folder),onThisComputer:{root:folder.root,driveRoot:folder.driveRoot},notes:['whole-team','drafts-visible',...(folder.personal ? ['personal-area'] : [])]};
+}
+
+const isChoice=(command,result)=>['company-outcomes-folder','department-outcome-storage'].includes(command) && result?.status==='saved' && result.onThisComputer;
+/** Writes the ID file of a folder that was just chosen, before Early hears of it: no teammate then finds a folder without one. */
+export function prepareFolder(company,command,result) {
+  // One that isn't in a shared drive gets its ID file with the save itself.
+  if(!isChoice(command,result) || !result.onThisComputer.driveRoot) return;
+  const {root}=result.onThisComputer;
+  if(command==='department-outcome-storage') nameDepartmentFolder(root,company,result.functionKey,result.storageId); else nameCompanyFolder(root,company,result.storageId);
+}
+/** Connects that folder on this computer, once Early has it. */
+export function folderSaved(company,command,result) {
+  if(!isChoice(command,result)) return;
+  const {storageId,onThisComputer,after,path:shared,drive}=result;
+  connectChosen(company,{id:storageId,...onThisComputer,place:after ?? {path:shared,drive}});
+}

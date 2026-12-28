@@ -133,6 +133,8 @@ This is independent of knowledge storage. Do not migrate existing outcomes. Use 
 | --- | --- |
 | View | `{"action":"outcome-storage","functionKey":"marketing"}` |
 | Preview a new default | `{"action":"outcome-storage","functionKey":"marketing","root":"/absolute/local/folder","label":"Marketing files","actorId":"<head or CEO>"}` |
+| Preview a folder that the team shares (company kept in Early) | The same, with `driveRoot`: where the team's drive starts on this computer. Leave it out first; ask for it when the result is `needs-drive-root` |
+| Preview a folder that isn't in a shared drive (company kept in Early) | The same, with `driveRoot:null`. Each teammate then has to pick the folder |
 | Return new outcomes to company storage | Same preview with `root:null` |
 | Connect another user's local folder | `{"action":"outcome-storage","functionKey":"marketing","storageId":"<saved ID>","root":"/this/users/folder"}` |
 
@@ -154,7 +156,9 @@ this company's", the person who connected it first needs to update TeamEarly and
 company; never edit an ID file to get past this. When it belongs to the company as it was before it
 moved to Early as a new one, offer to choose a new outcomes folder for the department.
 
-In a company kept in Early, teammates connect a department's folder as
+In a company kept in Early, a folder in a shared drive gets a path that is the same for everyone, so teammates connect it without looking for it. Show the preview's `after.path` and `notes` as
+[Choose the folder](shared-outcomes.md#choose-the-folder) says. Choosing a folder that the department already has keeps it the same folder: do that to add the shared path, or after the team moved it.
+Teammates connect a department's folder as
 [The team's shared outcomes folder](shared-outcomes.md) says; the last row above does the same for one folder.
 
 In a company opened from Early, only the computer where an outcome was approved adds it to

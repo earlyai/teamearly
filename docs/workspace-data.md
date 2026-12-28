@@ -670,6 +670,15 @@ each computer, `sharedDrives[companyId]` in the user's config lists where their 
 the user disconnected it. A place whose drive is listed is connected without a question once its ID
 file is found there.
 
+`sharedPaths[companyId][storageId]` (`{root, path, drive, driveRoot?}`) keeps what Early had when that folder was
+connected. The team can move its folder by copying it, and the old copy still has the ID file, so a folder is used for
+saving only while Early has the same path and drive as then. `driveRoot` is there when the folder was at its shared path;
+only then is the new place looked for, in the same drive.
+
+**Choosing a folder.** `outcomes-folder` with `set` (the company's) or `department` with `outcome-storage` (a department's)
+splits the folder where the drive starts and sends Early only `path` and `drive`. The ID file is written first, then Early
+saves the list, then this computer's config connects the folder. A folder that already has the ID file keeps its ID.
+
 **The company's own folder** has one ID file, `early-teams/<ID>/storage.json` with `{companyId, storageId}`
 (Early's company ID). Versions are in `early-teams/<ID>/company-outcomes/<department>/<category>/<output>/revisions/`
 and approved outcomes in `early-teams/<ID>/Outcomes/`, as for a department's folder. New outcomes go to the

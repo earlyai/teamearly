@@ -39,7 +39,7 @@ import { lockedRecords, migratePreview, readCompany, withoutLocked } from './mig
 import { REMOVED_GUIDANCE_DIGEST, savedChanges } from './employee-history.mjs';
 import { alreadyOpen, movedTo, openCompany, openFromEarly } from './migrate-open.mjs';
 import { DIRECT_OPERATIONS, finishSaves, operationName, saveDirectly, unfinishedChoices } from './direct.mjs';
-import { copyFile, refreshAccess, refreshCompany, saveRefreshedTeam, sendUnsent } from './refresh.mjs';
+import { copyFile, folderFeature, refreshAccess, refreshCompany, saveRefreshedTeam, sendUnsent } from './refresh.mjs';
 import { companyRecords, downloadLists, withoutCutText, KEY_HEADER, migrationFile, readMigration, RECORDS_PATH, saveMigration, startMigration, uploadCompany } from './migrate-upload.mjs';
 import { broughtInRevision, earlyChange, earlyDocumentFields, earlyDocumentForm, earlyId, earlyMetadata, earlyWorkflowVersion, managersAfterImport, savedInEarly } from './team-import.mjs';
 import { embedLegacyReportImages, legacyOutcomeFile } from './outcome-exports.mjs';
@@ -50,6 +50,7 @@ import { checkReviewed, checkUpdatable, outcomeUpdatePreview, updatedSummary, up
 import { findTaskArgs, findTasks } from './find-task.mjs';
 import { backfillOutcome, withBackfilledOutcome } from './outcome-backfill.mjs';
 import { connectKnown, destination, foldersToConnect, outcomesFolder, requireEditable,requireFolder } from './outcome-connect.mjs';
+import { chooseCompanyFolder, folderSaved, prepareFolder, REFUSED_PLACE } from './company-folder.mjs';
 import { newOutcomeLocation, outcomeLocationPreview, outcomePlacement, placeLater, placeOutcomes, resultFiles, withoutPaths } from './outcomes-folder.mjs';
 
 const operations = {
@@ -145,7 +146,7 @@ const operations = {
   'set-outcome-visibility': '{outputId, revisionId, visible} change whether the outcome is listed (dashboard, and the web app after output sync) only',
   'show-output': '{outputId, revisionId?} read the output and its current approved revision',
   'outcome-groups': '{functionKey} list existing approved Outcome groups and display names before suggesting a destination',
-  'outcomes-folder': '{action:"check", contributorIds? | functionKey?} the shared folders that outcomes of these AI employees\' departments, or of this department, go to (neither: the company\'s own), each with state (connected | needs-folder | folder-missing | disconnected), storageId, name, path, driveName, suggestions [{root, personal}] and owner; {action:"connect", storageId, driveRoot (where the user\'s drive starts) | folder (the shared folder itself)} (found-elsewhere with `folder`: nothing changed, ask whether it is the one; readOnly: this user can\'t add files) and {action:"disconnect", storageId}, with --confirm, change only this computer and send nothing to Early',
+  'outcomes-folder': '{action:"check", contributorIds? | functionKey?} the shared folders that outcomes of these AI employees\' departments, or of this department, go to (neither: the company\'s own), each with state (connected | needs-folder | folder-missing | folder-moved | disconnected), storageId, name, path, driveName, suggestions [{root, personal}] and owner; {action:"connect", storageId, driveRoot (where the user\'s drive starts) | folder (the shared folder itself)} (found-elsewhere with `folder`: nothing changed, ask whether it is the one; readOnly: this user can\'t add files) and {action:"disconnect", storageId}, with --confirm, change only this computer and send nothing to Early; {action:"set", root, driveRoot?} chooses or changes the company\'s own folder for the whole team and {action:"off"} turns it off: preview first, then the same with reviewToken, --confirm and earlyAccess (needs-drive-root: ask where the drive starts)',
   'outcome-location': '{outputId} or {functionKey, categoryKey, title, group?, name?, keepHere? (as save-output takes it)} the Outcomes folder an outcome goes to: storage label, group, name, path, and whether that storage is connected here',
   'workflow-migration': '{classifications?:[{hireId,playbookId,workflowType,provenance?}]} preview workflow classification',
   'workflow-cleanup': '{reviewToken?, approverId?} preview the workflow changes that record what workflow lists only hide: a paired head\'s own team workflow replacing the shared "Build and lead my team" (replacesDefault), and archiving onboarding workflows left over once an AI employee is no longer new. Returns status none or preview with changes [{hireId, name, playbookId, title, action (replace-default or archive), replacesDefault?, replacedTitle?, reason}] and a reviewToken; save all of them as approved workflow changes with reviewToken, the approving human\'s approverId and --confirm',
@@ -190,7 +191,11 @@ function resolveInvocation(command, args, confirm) {
   }
   if (command === 'outcomes-folder') {
     const {action,...input} = args;
-    requireThat(['check','connect','disconnect'].includes(action),'Choose an outcomes-folder action: check, connect or disconnect');
+    if (action === 'set' || action === 'off') {
+      requireThat(!Object.hasOwn(input,'off'),'Use the action off');
+      return {command:'company-outcomes-folder',args:action === 'off' ? {...input,off:true} : input};
+    }
+    requireThat(['check','connect','disconnect'].includes(action),'Choose an outcomes-folder action: check, connect, disconnect, set or off');
     return {command:'outcomes-folder-'+action,args:input};
   }
   if (command === 'update-outcome' && confirm) return {command:'save-update-outcome',args};
@@ -233,7 +238,7 @@ function resolveInvocation(command, args, confirm) {
   return { command, args };
 }
 const personaReadOnly = args => !['reviewToken', 'approverId'].some(key => Object.hasOwn(args, key));
-const departmentMetadata = new Set(['department-outcome-storage','department-create','department-update','department-import','department-assign-head','department-storage']);
+const departmentMetadata = new Set(['company-outcomes-folder','department-outcome-storage','department-create','department-update','department-import','department-assign-head','department-storage']);
 /** What Early compares with its own copy: SHA-256 of the JSON array [name, purpose]. */
 // Trimmed first, as Early trims both before it digests them.
 const departmentDigest = (name, purpose) => digest(JSON.stringify([name.trim(), (purpose ?? '').trim()]));
@@ -2593,9 +2598,13 @@ function execute(command, args, options, locked = false) {
     case 'refresh-dashboard':
       requireThat(args.preview===undefined || typeof args.preview==='boolean','preview must be boolean');
       return refreshDashboard(data, company, args.crmSnapshots ?? [], args.preview===true);
+    case 'company-outcomes-folder':
+      requireThat(keptInEarly(company),company.name+' is kept on this computer, not in Early, so it can\'t have a folder that a team shares');
+      return chooseCompanyFolder(data,company,args,{available:sharesFolders(config,data,company)});
     case 'department-outcome-storage':
     case 'department-outcome-storage-read':
-      return configureOutcomeStorage(data,company,org,args,storageInEarly(config,data,company,args.functionKey)?.outcomeStorage);
+      return configureOutcomeStorage(data,company,org,args,
+        {inEarly:storageInEarly(config,data,company,args.functionKey)?.outcomeStorage,shares:sharesFolders(config,data,company)});
     case 'department-outcome-locations-plan':
     case 'mark-outcome-locations-synced': {
       requireThat(Object.keys(args).every(field=>['functionKey','outcomeStorage','sharedFolders'].includes(field)),
@@ -4301,7 +4310,8 @@ function earlyCopy(values) {
   const current = () => { const now = openWorkspace(values.workspace); return {state:state(),company:now.company,org:now.data.load(now.data.orgPath)}; };
   return {file,state,remember,
     rootOf:storageId=>readConfig(config).outcomeStorage?.[company.id]?.[storageId],
-    refused:write=>heldRefusal(data,company,write),
+    onSaved:(command,result)=>folderSaved(company,command,result),
+    refused:write=>{ const now = openWorkspace(values.workspace); return heldRefusal(now.data,now.company,write); },
     access:()=>refreshAccess({state:state(),companyId:company.earlyCompanyId,pluginVersion:pluginVersion(),remember}),
     postWith:token=>migrationPost(state(),token,'Early\'s access has ended. Run the same command without a token, make its call again and then run it with the new one'),
     sendUnsent:(post,{keep,accept} = {})=>sendUnsent({state:state(),company,keep,accept,post,remember,pluginVersion:pluginVersion(),run:(name,input)=>execute(name,input,values)}),
@@ -4312,6 +4322,9 @@ function earlyCopy(values) {
 
 /** Where Early says a department of a company kept there keeps its files, as this computer last saw it. */
 const storageInEarly = (config, data, company, functionKey) => keptInEarly(company) ? readMigration(copyFile(config,data.root,company.id)).departments?.[functionKey] : undefined;
+
+/** Whether Early keeps shared folders for this company, as this computer last saw it. */
+const sharesFolders = (config, data, company) => keptInEarly(company) && folderFeature(readMigration(copyFile(config,data.root,company.id)));
 
 /** Where a new output's files go, as its record keeps it; see destination. `keepHere` is the user's choice for this one. */
 function newStorage(data, company, functionKey, outputKind, keepHere) {
@@ -4386,12 +4399,13 @@ async function saveInEarly(command, args, values, token) {
   if (token === undefined) return copy.access();
   const post = copy.postWith(token);
   requireThat(!await copy.sendUnsent(post),'This computer has changes from before that Early does not have yet, so nothing was saved. Run refresh-from-early first: it shows them');
-  return saveDirectly({file:copy.file,rootOf:copy.rootOf,refused:copy.refused,operation:operationName(command,args),post,state:copy.state,remember:copy.remember,pluginVersion:pluginVersion(),
+  return saveDirectly({file:copy.file,rootOf:copy.rootOf,refused:copy.refused,onSaved:copy.onSaved,prepare:(name,result)=>prepareFolder(openWorkspace(values.workspace).company,name,result),operation:operationName(command,args),post,state:copy.state,remember:copy.remember,pluginVersion:pluginVersion(),
     ...(command === 'department-storage' ? {chosen:{functionKey:args.functionKey,root:args.root}} : {}),
     ...(command === 'save-context' && args.scope === 'department' ? {brief:args.functionKey} : {}),
     attempt:()=>execute(command,args,values),refresh:()=>copy.refresh(post),replaced:()=>replacedBy(command,args,values),
     read:()=>({...execute('migrate-records',{},values),company:openWorkspace(values.workspace).company}),
-    rowsNow:async()=>(await downloadLists(post,['manifest'])).get('manifest')});
+    rowsNow:async()=>(await downloadLists(post,['manifest'])).get('manifest')})
+    .catch(error=>{ throw REFUSED_PLACE[error.code] ? Object.assign(new Error(REFUSED_PLACE[error.code]),{code:error.code}) : error; });
 }
 
 /** Opens the moved company from Early in a private folder; see openCompany. */
@@ -4415,7 +4429,7 @@ async function migrateOpen(args, values) {
 
 /** The access goes on for the copy, which holds only what just came from Early: its first refresh has nothing of its own to send. */
 const openingHere = (config, state, values) => ({
-  prepared:(workspace,company)=>keptInEarly(company) && saveMigration(copyFile(config,workspace,company.id),{version:1,key:state.key,etags:{}}),
+  prepared:(workspace,company)=>keptInEarly(company) && saveMigration(copyFile(config,workspace,company.id),{version:1,key:state.key,etags:{},sharedFolders:Array.isArray(company.outcomeStorage)}),
   runIn:(folder,id)=>(name,input)=>execute(name,input,{...values,workspace:folder,'company-id':id})});
 
 /**
@@ -4423,8 +4437,8 @@ const openingHere = (config, state, values) => ({
  * access to it, then its owner, and only then this computer's private copy; see create-in-early.mjs.
  */
 function createInEarly(args, values, config) {
-  requireThat(Object.keys(args).every(name=>['action','name','ownerName','timeZone','makeDefault','language','reviewToken','account','oneMore','replacesCompanyId','companyId','token'].includes(name)),
-    'Company add takes name, ownerName, timeZone, makeDefault, language, reviewToken, account, oneMore, replacesCompanyId, companyId and token here');
+  requireThat(Object.keys(args).every(name=>['action','name','ownerName','timeZone','makeDefault','language','reviewToken','account','oneMore','replacesCompanyId','companyId','token','outcomesFolder'].includes(name)),
+    'Company add takes name, ownerName, timeZone, makeDefault, language, outcomesFolder, reviewToken, account, oneMore, replacesCompanyId, companyId and token here');
   const name = companyName(args.name), {company:{timeZone}} = newCompany(args);
   if (args.companyId === undefined) {
     requireThat(args.oneMore === undefined || typeof args.oneMore === 'boolean','oneMore must be true or false');
@@ -4438,9 +4452,29 @@ function createInEarly(args, values, config) {
     post:migrationPost(state,args.token,'Early\'s access has ended. Run the same command without a token, make its call and then run it with the new one'),
     ownerRecords:ownerId=>recordsOfNew(args,ownerId,values),
     forget:()=>fs.rmSync(file,{force:true}),...openingHere(config,state,values)})
-    .then(({owner,workspace,company})=>({status:'saved',company,workspace,owner:{id:owner.person,name:owner.name},
+    .then(async ({owner,workspace,company})=>({status:'saved',company,workspace,owner:{id:owner.person,name:owner.name},
+      ...(args.outcomesFolder ? {outcomesFolder:await folderOfNew(args,{...values,workspace,'company-id':company.id,confirm:true},state.key)} : {}),
       savedDefault:readConfig(config).defaultCompanyId === company.id,
       call:{tool:'link_person',arguments:{person:owner.person,expectedCompanyId:companyId}},...onboardingHandoff(company.id,'new-company','company-context')}));
+}
+
+/** Connects the outcomes folder that was approved with a new company. The company is there whatever happens here. */
+async function folderOfNew(args, values, accessKey) {
+  try {
+    // A company that an earlier run opened has that run's access; this token goes with the newest.
+    const copy = earlyCopy(values);
+    copy.remember({...copy.state(),key:accessKey});
+    // It may have stopped while it saved this folder; that save is finished first.
+    await refreshFromEarly({token:args.token},values);
+    const {root,driveRoot} = args.outcomesFolder, chosen = {root,...(driveRoot === undefined ? {} : {driveRoot})};
+    const {status,after,reviewToken} = execute('company-outcomes-folder',chosen,values);
+    requireThat(status === 'preview','Where this drive starts isn\'t known now');
+    // An earlier run got this far.
+    const {data,company} = openWorkspace(values.workspace), [now] = outcomesFolder(data,company,data.load(data.orgPath),'check',{}).folders;
+    if (now?.state === 'connected' && now.path === after.path && now.root === fs.realpathSync(root)) return {status:'connected'};
+    const saved = await saveInEarly('company-outcomes-folder',{...chosen,reviewToken},values,args.token);
+    return saved.status === 'saved' ? {status:'connected'} : {status:'not-connected',reason:'Early did not save it yet'};
+  } catch (error) { return {status:'not-connected',reason:error.message}; }
 }
 
 /** The records of a new company's owner and first seat, read as every other company's are, from a folder that is removed again. */

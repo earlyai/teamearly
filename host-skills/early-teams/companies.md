@@ -11,7 +11,7 @@ Never copy the registry, private company names or local paths into shared dashbo
 | Host command | Utility data | Effect |
 | --- | --- | --- |
 | `company list` | `{action:"list"}` | Show registered companies, availability and the default. |
-| `company create` | `{action:"add",path,name,ownerName,makeDefault?,local?,language?,reviewToken?}` | Create a new, empty company. |
+| `company create` | `{action:"add",path,name,ownerName,makeDefault?,local?,language?,outcomesFolder?,reviewToken?}` | Create a new, empty company. |
 | `company join <path>` | `{action:"join",path,personName?,humanId?,language?}` | Register an existing accessible company; show its dashboard. |
 | `company use <name or ID>` | `{action:"use",selector}` | Set the default for **future** sessions. |
 | `company open <name or ID>` | `{action:"open",selector}` | Open its dashboard without selecting it for this session. |

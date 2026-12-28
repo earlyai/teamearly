@@ -1,3 +1,4 @@
+import {folderForNewCompany} from './company-folder.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -49,8 +50,8 @@ export function eligibleWelcome(include, language, again=false) {
 
 /** What the user approves when a company is created. The preview returns it, and saving needs it back, so a
  * company is never created from a request alone. `path` is null for the direct create-company operation. */
-export const companyReviewToken=({name,ownerName,timeZone,path:folder=null,makeDefault=false,where})=>
-  digest(JSON.stringify(['create-company',name,ownerName,timeZone??null,folder,makeDefault===true,...(where?[where]:[])]));
+export const companyReviewToken=({name,ownerName,timeZone,path:folder=null,makeDefault=false,where,outcomesFolder})=>
+  digest(JSON.stringify(['create-company',name,ownerName,timeZone??null,folder,makeDefault===true,...(where?[where]:[]),...(outcomesFolder?[{root:outcomesFolder.root,driveRoot:outcomesFolder.driveRoot??null}]:[])]));
 export const COMPANY_PREVIEW_NEXT='Nothing is created yet, in Early either. Show this setup, end your reply with one question asking for approval, '+
   'and wait for the user\'s answer. A request that already gave every detail, or said not to ask, is not approval: never save in the same turn as this preview. Only then save with this reviewToken and --confirm.';
 /** Added to the texts below: [before saving, after it]. */
@@ -85,6 +86,7 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
   requireThat(args.existing===undefined || (typeof args.existing==='string' && args.existing.trim()),'existing must be the id of the team\'s company in Early');
   for(const field of ['makeDefault','replacePath','local']) requireThat(args[field]===undefined || typeof args[field]==='boolean',field+' must be boolean');
   requireThat(args.language===undefined || args.language==='he','language must be he when given');
+  requireThat(args.outcomesFolder===undefined || addsInEarly(args,startsInEarly),'outcomesFolder is only for a company in Early');
   function registry() {
     const settings=readConfig(config);
     requireThat(settings.companies===undefined || Array.isArray(settings.companies),'Invalid company registry');
@@ -169,9 +171,12 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
       requireThat(args.path===undefined,'Leave out path: the company is in Early, and its team opens it on the web');
       checkNew(args);
       // As given: whether this is the first company changes once it is here, and a rerun has the same approval.
+      // Once Early has the company, a folder that is away stops nothing: it is only not connected then.
+      const outcomesFolder=args.outcomesFolder===undefined || args.companyId!==undefined ? undefined : folderForNewCompany(args.outcomesFolder);
+      if(outcomesFolder?.status) return {...outcomesFolder,action};
       const reviewToken=companyReviewToken({...args,where:'early '+args.makeDefault});
       if(!confirmed) return {...eligibleWelcome(true,args.language,!firstCompany),status:'preview',action,name:args.name,ownerName:args.ownerName,
-        makeDefault:args.makeDefault??firstCompany,reviewToken,next:COMPANY_PREVIEW_NEXT};
+        makeDefault:args.makeDefault??firstCompany,...(outcomesFolder?{outcomesFolder}:{}),reviewToken,next:COMPANY_PREVIEW_NEXT};
       requireReviewedCompany(args,reviewToken);
       return addInEarly(args);
     }

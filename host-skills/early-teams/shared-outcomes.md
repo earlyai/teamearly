@@ -2,7 +2,7 @@
 
 A team can keep its outcomes in one folder of a drive that everyone syncs, such as Google Drive. Early
 knows where the folder is in the drive; each person says once where that drive is on their computer.
-Nothing in this file is sent to Early, so it needs no `earlyAccess`. Working files never go to the company's folder; a department's
+Checking and connecting send nothing to Early, so they need no `earlyAccess`; choosing the folder does. Working files never go to the company's folder; a department's
 own folder also keeps the working files of the person who chose it.
 
 **Words.** Say "the outcomes folder" and the drive's name. Never mention an ID file, a storage, a binding or an operation.
@@ -20,9 +20,28 @@ Ask only about a folder that isn't `connected`. When nothing is returned, say no
 | `needs-folder` with a `path` | Ask "Outcomes for <company or department> are in <driveName>, in "<path>". Where is your <driveName> on this computer?" Offer each `suggestions` root as a choice, another folder, and "Skip" |
 | `needs-folder` without a `path` | Ask "Outcomes for <department> are in a shared folder called <name>. Where is that folder on this computer?" with "Skip" |
 | `folder-missing` | Say "I can't find "<path>". Check that <driveName> is running, or ask <owner> for access." (without a `path`, the folder's name). Offer to pick the folder, and "Skip" |
+| `folder-moved` | Say "Your team now keeps outcomes in "<path>" in <driveName>, and I can't find it on this computer. Has your drive finished syncing?" Offer to pick the folder, and "Skip". `folder` is the one used until now: connect it only when the user says that it is still the team's folder |
 | `disconnected` | The user turned it off here. Don't ask before a task. Offer to connect it only when an outcome has to be saved or opened |
 
 "Skip" is always a choice, and the task goes on without the folder.
+
+## Choose the folder
+
+Only when the user asks to have a shared folder for the company's outcomes, or to change it or turn it off. Never propose one yourself. Any drive that the whole team syncs works.
+The company's folder can be changed by its owner or a team admin. For one department's own folder, follow [Outcome storage](department.md#outcome-storage).
+
+1. Get the absolute path of an existing folder. Never create one unless the user asks.
+2. Preview: `outcomes-folder` with `{"action":"set","root":"<folder>"}`, or `{"action":"off"}`. **`needs-drive-root`:** ask "Where does your team's drive start on this computer?" and preview again with `driveRoot`.
+   It is the folder that every teammate has too, such as "Shared drives/Marketing" or a synced library, never their own user folder.
+3. Show `after.path` in `after.driveName` and, when there is one, what it replaces (`before`). Say what `notes` names, one short line each:
+   - `whole-team`: this changes where outcomes go for the whole team.
+   - `drafts-visible`: everyone who has access to this folder can see drafts too.
+   - `files-stay`: outcomes that are already saved stay in the old folder, and still open from there.
+   - `personal-area`: this folder is in the user's own area of the drive. Teammates can use it only if it is shared with them.
+4. End with one question. After a yes in their next message, run the same with `reviewToken`, `--confirm` and `earlyAccess`, as [Work directly in Early](early-direct.md) says for every change.
+
+When the team moved or renamed its folder, choose it again at its new path: it stays the same folder, and teammates follow by themselves.
+After it is turned off, new outcomes stay on each person's computer, and teammates can't open their files. Say so before the question.
 
 ## Connect it
 
