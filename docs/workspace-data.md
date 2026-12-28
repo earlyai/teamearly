@@ -665,19 +665,26 @@ company's own shared folders are in `company.json` as `outcomeStorage` (`[{id, p
 exactly as Early listed them. Nothing here holds a path on someone's computer. When Early stops
 returning these fields, what is known here stays; a list it does return replaces it, also an empty one.
 The rules for a path are in `bin/shared-path.mjs`, and Early checks the same ones. On
-each computer, `sharedDrives[companyId]` in the user's config lists where their drives start
+each computer, `driveStarts[companyId]` in the user's config lists where their drives start
 (`[{drive, root}]`), and `outcomeStorage[companyId][storageId]` is the connected folder, or `null` when
 the user disconnected it. A place whose drive is listed is connected without a question once its ID
-file is found there.
+file is found there, unless the computer has another drive of that kind (the user's own area doesn't count beside a
+drive that is shared).
 
-`sharedPaths[companyId][storageId]` (`{root, path, drive, driveRoot?}`) keeps what Early had when that folder was
+`sharedPlaces[companyId][storageId]` (`{root, path, drive, driveRoot?, moved?}`) keeps what Early had when that folder was
 connected. The team can move its folder by copying it, and the old copy still has the ID file, so a folder is used for
-saving only while Early has the same path and drive as then. `driveRoot` is there when the folder was at its shared path;
+saving only while Early has the same path and drive as then. In any other case, also when nothing was noted, it has to be exactly at the shared path in the only drive of that kind on the computer: one that the user
+showed, or, when nothing was noted, one that is found there and isn't the user's own area. Otherwise the user is asked
+once (`confirm-folder`), and nothing is saved there until then. `moved` says that the team moved the folder
+since and the user hasn't answered; such a note never counts again, whatever Early has later, but the folder
+is still followed when that is certain. 0.3.76 and before noted this in `sharedPaths` and `sharedDrives`, also
+for old copies, so those are never read. `driveRoot` is there when the folder was at its shared path;
 only then is the new place looked for, in the same drive.
 
 **Choosing a folder.** `outcomes-folder` with `set` (the company's) or `department` with `outcome-storage` (a department's)
 splits the folder where the drive starts and sends Early only `path` and `drive`. The ID file is written first, then Early
 saves the list, then this computer's config connects the folder. A folder that already has the ID file keeps its ID.
+One that a department's head says isn't in a shared drive keeps it only when it is the folder that is connected now; a copy gets an ID of its own.
 
 **The company's own folder** has one ID file, `early-teams/<ID>/storage.json` with `{companyId, storageId}`
 (Early's company ID). Versions are in `early-teams/<ID>/company-outcomes/<department>/<category>/<output>/revisions/`

@@ -1,7 +1,7 @@
 // Choosing the folder where a whole team keeps its outcomes: the company's here, a department's in outcome-storage.mjs.
 // Early gets only the shared path and the drive's name; where the folder is on this computer goes to the user's config.json.
 import {connectChosen,isApart} from './outcome-connect.mjs';
-import {companyFolderId,departmentsWith,folderIdProblem,nameCompanyFolder,nameDepartmentFolder} from './outcome-storage.mjs';
+import {companyFolderId,departmentsWith,folderIdProblem,isUnseenMove,nameCompanyFolder,nameDepartmentFolder} from './outcome-storage.mjs';
 import {driveName,takesFiles,teamFolder} from './shared-drives.mjs';
 import {digest,id,json,requireThat} from './store.mjs';
 
@@ -38,7 +38,7 @@ export function chooseCompanyFolder(data,company,args,{available}) {
   }
   // An ID that Early doesn't list yet is from a try that it didn't take: what the user approved is the same.
   const token=digest(json(['company-outcomes-folder',company.id,list,isOff,folder ?? null,list.find(place=>place.id===storageId)?.id ?? null]));
-  const notes=['whole-team',...(isOff ? [] : ['drafts-visible']),...(before && before.id!==storageId ? ['files-stay'] : []),...(folder?.personal ? ['personal-area'] : [])];
+  const notes=['whole-team',...(isOff ? [] : ['drafts-visible']),...(before && before.id!==storageId ? ['files-stay'] : []),...(folder?.personal ? ['personal-area'] : []),...(folder && isUnseenMove(company,list.find(place=>place.id===storageId),folder) ? ['teammates-not-asked'] : [])];
   const onThisComputer=folder && {root:folder.root,driveRoot:folder.driveRoot};
   if(reviewToken===undefined) return {status:'preview',before:shown(before),after:shown(after),...(onThisComputer ? {onThisComputer} : {}),notes,reviewToken:token};
   requireThat(reviewToken===token,'The shared folder changed since the preview, so nothing was changed. Preview and approve again');

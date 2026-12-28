@@ -134,7 +134,7 @@ This is independent of knowledge storage. Do not migrate existing outcomes. Use 
 | View | `{"action":"outcome-storage","functionKey":"marketing"}` |
 | Preview a new default | `{"action":"outcome-storage","functionKey":"marketing","root":"/absolute/local/folder","label":"Marketing files","actorId":"<head or CEO>"}` |
 | Preview a folder that the team shares (company kept in Early) | The same, with `driveRoot`: where the team's drive starts on this computer. Leave it out first; ask for it when the result is `needs-drive-root` |
-| Preview a folder that isn't in a shared drive (company kept in Early) | The same, with `driveRoot:null`. Each teammate then has to pick the folder |
+| Preview a folder that isn't in a shared drive (company kept in Early) | The same, with `driveRoot:null`. With `each-teammate-picks` in `notes`, say before the question that the folder's place isn't shared, also when the team shared it before, so each teammate has to pick it. When the preview still has `after.path`, it is the folder that the team shares already: say that it stays at "<path>" in <driveName> for everyone |
 | Return new outcomes to company storage | Same preview with `root:null` |
 | Connect another user's local folder | `{"action":"outcome-storage","functionKey":"marketing","storageId":"<saved ID>","root":"/this/users/folder"}` |
 

@@ -8,7 +8,7 @@ import {digest,guardFolder,id,json,key,readConfig,replaceFile,requireThat,store}
 import {requireDepartmentHead} from './department-knowledge.mjs';
 import {nextRecordMetadata} from './record-metadata.mjs';
 import {knowledgeStorageLabelProblem,normalizedName} from './early-limits.mjs';
-import {driveName,realFolder,takesFiles,teamFolder} from './shared-drives.mjs';
+import {driveName,findDrives,realFolder,takesFiles,teamFolder} from './shared-drives.mjs';
 import {keptInEarly} from './backend.mjs';
 import {sharedPathProblem} from './shared-path.mjs';
 
@@ -58,9 +58,10 @@ export function folderIdProblem(list,folder,storageId) {
 }
 /** The departments that have this storage. */
 export const departmentsWith=(data,storageId)=>data.dirs(['knowledge','teams']).filter(fn=>{try {return outcomeStorageSettings(data,fn).locations.some(v=>v.id===storageId);} catch {return false;}});
+const isStorageHere=(root,data,company,functionKey,storageId)=>Boolean(storageScope(root,{company,functionKey,storageId,notScope:olderCompanyId(data,company)}));
 /** The department's storage that is in this folder already: one it has, or one that Early didn't accept before. */
 function departmentFolderId(root,data,company,functionKey,locations) {
-  const known=locations.find(({id:storageId})=>storageScope(root,{company,functionKey,storageId,notScope:olderCompanyId(data,company)}));
+  const known=locations.find(({id:storageId})=>isStorageHere(root,data,company,functionKey,storageId));
   if(known) return known.id;
   const scope=companyScope(company),folder=store(root);
   return folder.dirs(['early-teams',key(scope),key(functionKey),'outcomes']).find(storageId=>isStorage(folder,scope,functionKey,storageId));
@@ -223,21 +224,51 @@ export function driveAbove(folder,shared,flavor=path) {
   const above=at.slice(0,-names.length).join(flavor.sep);
   return !above || /^[A-Za-z]:$/.test(above) ? above+flavor.sep : above;
 }
-/** Whether what was noted for a connected folder is what Early has now. */
-export const isNoted=(at,place,root)=>at?.root===root && at.path===place.path && at.drive===place.drive;
-/** The version before this one noted no drive. */
-const withDrive=(at,place)=>at && {drive:place.drive,...at};
+/** Whether what was noted for a connected folder is what Early has now. One that the team moved since (`moved`) never counts again: Early can have the same words for another copy. It can still be followed, as any that moved. */
+export const isNoted=(at,place,root)=>at?.root===root && !at.moved && at.path===place.path && at.drive===place.drive;
+const byItsName=folder=>{try {return realFolder(folder);} catch {return folder;}};
+/** Where the drive starts when a connected folder is exactly at this place's shared path, or undefined. */
+export const startOfDrive=(root,place)=>driveAbove(byItsName(root),place.path);
 /**
- * Whether a connected folder is still the one the team uses. A folder that was moved by copying it leaves the old one, with
- * the same ID file, so what counts is the shared path and drive that Early had when the folder was connected here
- * (`sharedPaths`: {root, path, drive, driveRoot?}). Otherwise only a folder that is just
- * there counts: in a drive the user showed, or in any when nothing was noted, as for one that got its shared path later.
+ * The drives of one kind on this computer, each with its own name: `shown` where the user said that one starts, `here`
+ * those that are found, and `all`, how many there are together.
  */
-export function isWhereTheTeamHasIt(company,place,root,settings=readConfig(configFile())) {
-  if(!place.path) return true;
-  const at=settings.sharedPaths?.[company.id]?.[place.id],start=driveAbove(root,place.path);
-  return isNoted(withDrive(at,place),place,root) || (at?.root!==root && start!==undefined) || (settings.sharedDrives?.[company.id] ?? []).some(({drive,root:known})=>drive===place.drive && known===start);
+export function drivesOfKind(kind,company,settings,find=findDrives) {
+  const named=drives=>drives.filter(({drive})=>drive===kind).map(item=>({...item,root:byItsName(item.root)}));
+  const shown=named(settings.driveStarts?.[company.id] ?? []),here=named(find());
+  return {shown,here,all:new Set([...shown,...here].map(({root})=>root)).size};
 }
+/**
+ * Whether a connected folder is certainly the one the team uses. A folder that was moved by copying it leaves the old one,
+ * with the same ID file, and the old one's path can end like the new one's. So nothing in the folder itself can tell:
+ * - what counts is the shared path and drive that Early had when the folder was connected here (`sharedPlaces`: {root,
+ *   path, drive, driveRoot?, moved?}). When Early still has the same, it is the team's. TeamEarly before 0.3.77 kept this in
+ *   `sharedPaths` and `sharedDrives`; 0.3.76 also wrote old copies there, so those are never read;
+ * - otherwise it has to be exactly at the shared path, in the only drive of that kind on this computer: one that the user
+ *   showed when Early has changed since, and when nothing was noted one that is found here and isn't the user's own area,
+ *   where teammates can have another path.
+ * In every other case the user is asked, and nothing is saved there until they say so.
+ */
+export function isWhereTheTeamHasIt(company,place,root,settings=readConfig(configFile()),find=findDrives) {
+  if(!place.path) return true;
+  const at=settings.sharedPlaces?.[company.id]?.[place.id];
+  if(isNoted(at,place,root)) return true;
+  const start=startOfDrive(root,place);
+  if(start===undefined) return false;
+  const {shown,here,all}=drivesOfKind(place.drive,company,settings,find),isStart=item=>item.root===start;
+  return all===1 && (hasMoved(at,place,root) ? shown.some(isStart) : here.some(isStart) && here.every(({personal})=>!personal));
+}
+/** Whether Early has another place for a connected folder than when it was connected, as far as this computer noted that. */
+export const hasMoved=(at,place,root)=>at?.root===root && !isNoted(at,place,root);
+/**
+ * Whether the folder being chosen can be another one at a path and drive that Early has already. Then nothing changes in
+ * Early, so teammates who are connected to the old one aren't asked. Only the folder that is
+ * connected here is certainly the same: one that is gone can be in a drive that is off, which teammates still have.
+ */
+export const isUnseenMove=(company,place,folder,settings=readConfig(configFile()))=>{
+  const bound=settings.outcomeStorage?.[company.id]?.[place?.id];
+  return Boolean(place?.path && place.path===folder.path && place.drive===folder.drive && bound!==folder.root);
+};
 /**
  * The settings with folders connected: `connected` is [{id, root, place?, driveRoot?}], root null for one the user turned
  * off. `driveRoot` is where the drive starts when the folder is at its shared path there; left out for one picked elsewhere.
@@ -245,7 +276,7 @@ export function isWhereTheTeamHasIt(company,place,root,settings=readConfig(confi
 export function withConnected(settings,company,connected) {
   const of=(name,entries)=>({...settings[name],[company.id]:{...settings[name]?.[company.id],...Object.fromEntries(entries)}});
   return {...settings,outcomeStorage:of('outcomeStorage',connected.map(({id,root})=>[id,root])),
-    sharedPaths:of('sharedPaths',connected.map(({id,root,place,driveRoot})=>[id,root && place?.path ? {root,path:place.path,drive:place.drive,...(driveRoot ? {driveRoot} : {})} : undefined]))};
+    sharedPlaces:of('sharedPlaces',connected.map(({id,root,place,driveRoot,moved})=>[id,root && place?.path ? {root,path:place.path,drive:place.drive,...(driveRoot ? {driveRoot} : {}),...(moved ? {moved} : {})} : undefined]))};
 }
 const notItsFolder=name=>'This folder isn\'t '+name+' of this company.';
 /** Why `root` isn't this place's folder, or undefined when its ID file says that it is. Every connection asks this. */
@@ -412,7 +443,9 @@ export function configureOutcomeStorage(data,company,org,args,{inEarly,shares=fa
   if(team?.status) return team;
   requireThat(team || args.driveRoot===undefined || args.driveRoot===null,'driveRoot is only for choosing a folder that the team shares');
   requireThat(!team || takesFiles(root),'This folder takes no files from this computer. Choose one that you can edit. Nothing was changed');
-  const already=root && !binding && shares ? departmentFolderId(root,data,company,fn,before.locations) : undefined,problem=team && folderIdProblem(before.locations,team,already);
+  // Without a drive, only the folder that is connected now stays the same storage: a copy of it has the same ID file.
+  const kept=root && !binding && shares && !team ? before.locations.find(v=>companyBindings[v.id]===root && isStorageHere(root,data,company,fn,v.id) && isWhereTheTeamHasIt(company,{id:v.id,...sharedPlace(v)},root,local)) : undefined;
+  const already=team ? departmentFolderId(root,data,company,fn,before.locations) : kept?.id,problem=team && folderIdProblem(before.locations,team,already);
   requireThat(!problem,problem);
   const label=normalizedName(args.label ?? before.locations.find(v=>v.id===already)?.label ?? 'Department outcomes');
   requireThat(typeof label==='string' && label && label.length<=100 && !/[\\/\r\n]/.test(label) && !knowledgeStorageLabelProblem(label),'Use a short shareable storage label, not a path');
@@ -426,13 +459,15 @@ export function configureOutcomeStorage(data,company,org,args,{inEarly,shares=fa
     return withCompanyConfigLock(configFile(),()=>configureOutcomeStorage(data,company,org,args,{inEarly,shares},true));
   }
   const reviewToken=digest(json([company.id,fn,binding?selected:before,args.actorId??null,args.storageId??null,root,label,companyBindings,...(team ? [team,before.locations.find(v=>v.id===already)?.id ?? null] : [])]));
-  if(args.reviewToken===undefined) return {status:'preview',before,after:{scope:binding?'local binding':'new outcomes',root,label,...(team ? {path:team.path,drive:team.drive,driveName:driveName(team.drive)} : {})},
-    ...(team ? {onThisComputer:{root,driveRoot:team.driveRoot},notes:['whole-team','drafts-visible',...(before.locations.some(v=>v.id!==already) ? ['files-stay'] : []),...(team.personal ? ['personal-area'] : [])]} : {}),reviewToken};
+  const place=team ? {path:team.path,drive:team.drive} : sharedPlace(kept);
+  if(args.reviewToken===undefined) return {status:'preview',before,after:{scope:binding?'local binding':'new outcomes',root,label,...(place.path ? {...place,driveName:driveName(place.drive)} : {})},
+    ...(team ? {onThisComputer:{root,driveRoot:team.driveRoot},notes:['whole-team','drafts-visible',...(before.locations.some(v=>v.id!==already) ? ['files-stay'] : []),...(team.personal ? ['personal-area'] : []),...(isUnseenMove(company,before.locations.find(v=>v.id===already),team,local) ? ['teammates-not-asked'] : [])]} : root && !binding && shares && !kept ? {notes:['each-teammate-picks']} : {}),reviewToken};
   requireThat(args.reviewToken===reviewToken,'Outcome storage changed; preview and approve again');
   const storageId=binding?selected.id:root?already ?? id('storage'):null;
-  if(root && !team) {
+  // One that is kept is connected already, and what was noted for it stays.
+  if(root && !team && !kept) {
     if(!binding) guardFolder(root,root,storageId);
-    if(!binding && !already) store(root).create([...prefix(companyScope(company),fn,storageId),'storage.json'],json(identity(companyScope(company),fn,storageId)));
+    if(!binding) store(root).create([...prefix(companyScope(company),fn,storageId),'storage.json'],json(identity(companyScope(company),fn,storageId)));
     replaceFile(configFile(),json(withConnected(local,company,[{id:storageId,root,place:binding ? storagePlace(data,company,fn,storageId) : undefined}])));
   }
   if(binding) return {status:'saved',storageId,scope:'local binding'};
@@ -444,7 +479,7 @@ export function configureOutcomeStorage(data,company,org,args,{inEarly,shares=fa
   // In a company kept in Early this is written only once Early has it, so nothing waits to be sent.
   const after=inEarly===undefined ? chosen : {...agreedSettings(chosen,locationsOf(chosen)),recordMetadata:chosen.recordMetadata};
   data.write(settingsPath(fn),json(after));
-  return {status:'saved',...after,...(team ? {functionKey:fn,storageId,path:team.path,drive:team.drive,onThisComputer:{root,driveRoot:team.driveRoot}} : root ? {functionKey:fn,storageId,onThisComputer:{root}} : {})};
+  return {status:'saved',...after,...(team ? {functionKey:fn,storageId,path:team.path,drive:team.drive,onThisComputer:{root,driveRoot:team.driveRoot}} : root && !kept ? {functionKey:fn,storageId,onThisComputer:{root}} : {})};
 }
 /** The folder this company was in before it moved to Early, when this computer has it; files that are not in Early stay there. */
 export function previousWorkspaceOf(root,companyId) {

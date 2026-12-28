@@ -190,8 +190,8 @@ export function updateNotice(info, latest) {
  * Handles one hook event and returns the hook's JSON output, or undefined for no output.
  * `deps` lets tests replace the clock, fetch and state file.
  */
-const SIGN_IN_FIRST = 'TeamEarly: build and work with an AI team that knows your company. To start, sign in to ' +
-  'your Early account: say "Sign me in to TeamEarly" or run /teamearly:sign-in.';
+const SIGN_IN_FIRST = 'TeamEarly: build and work with an AI team that knows your company. To start, say ' +
+  '"Create my TeamEarly company". TeamEarly works with your Early account.';
 const SIGN_IN_TO_CONTINUE = 'TeamEarly: sign in to your Early account to continue: say "Sign me in to TeamEarly" or ' +
   'run /teamearly:sign-in.';
 
@@ -227,8 +227,10 @@ export function handleHook(event, input, pluginRoot, deps = {}) {
     }
     if (signIn === 'none') {
       messages.push(newcomer ? SIGN_IN_FIRST : SIGN_IN_TO_CONTINUE);
-      context.push('The user was just told that TeamEarly needs them signed in to their Early account. Company ' +
-        'work is refused until sign-in is confirmed: when they ask for any, sign them in first.');
+      // They may be signed in already: the web's setup signs in before the first session.
+      context.push('Company work is refused until sign-in is confirmed, which has not happened on this computer yet. The user ' +
+        'may already be signed in: on the first request for company work, call whoami when it is available. If it works, confirm quietly with ' +
+        'begin_download and verify-sign-in, and never ask them to sign in; otherwise sign them in, then go on with their request.');
     }
     if (signIn === 'expired') {
       // Signed in before: not told again, but if Early's own sign-in lapsed too, they hear it up front.

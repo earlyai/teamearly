@@ -77,6 +77,26 @@ export function channelFor(pluginRoot, settings, env = process.env) {
   return settings.productionMarketplaces.includes(marketplace) ? 'production' : 'qa';
 }
 
+/** How Claude Code names a server that a plugin of the same name brings, in its commands. */
+const builtInServer = (name) => `plugin:${name}:${name}`;
+/** The start of that server's tool names in Claude Code. */
+export const builtInTools = (name) => `mcp__plugin_${name}_${name}__`;
+
+/**
+ * What the user looks for in Claude Code's `/mcp`: the server's name there and its sign-in button. The desktop app
+ * shows the short name, also for a plugin's server, and a terminal the full one. Claude Code says which it is in
+ * CLAUDE_CODE_ENTRYPOINT; anywhere else (an editor, or a value not known here) no button is named.
+ */
+function mcpPanel(name, builtIn, { CLAUDE_CODE_ENTRYPOINT: app } = {}) {
+  if (app === 'claude-desktop') return { server: name, button: 'Connect' };
+  if (app === 'cli') return { server: builtIn ? builtInServer(name) : name, button: 'Authenticate' };
+  return { server: name };
+}
+
+/** What the plugin's .mcp.json holds when it brings the connection; Claude Code and Codex read the same file. */
+export const builtInConnection = ({ serverName, mcpUrls, clientId, callbackPort }) =>
+  ({ mcpServers: { [serverName]: { type: 'http', url: mcpUrls.production, oauth: { clientId, callbackPort } } } });
+
 /** Everything the sign-in, status and sign-out commands need, including the exact host commands. */
 export function backendConnection(pluginRoot, env = process.env) {
   const settings = readBackendSettings(pluginRoot);
@@ -90,23 +110,36 @@ export function backendConnection(pluginRoot, env = process.env) {
   if (!/^https?:\/\/[^\s]+$/.test(mcpUrl)) throw new Error('EARLY_TEAMS_MCP_URL must be an http(s) URL');
   const name = settings.serverName;
   const port = String(settings.callbackPort);
+  // The plugin itself brings the connection (.mcp.json), so nobody adds it. EARLY_TEAMS_BUILT_IN is for tests.
+  const builtIn = settings.builtIn === true || env.EARLY_TEAMS_BUILT_IN === '1';
   return {
     // Where a company in Early is seen on the web; the same for every company.
     channel, webUrl: settings.webUrls[channel], serverName: name, mcpUrl, clientId: settings.clientId, callbackPort: settings.callbackPort,
     tools: { whoami: 'whoami', signOut: 'sign_out' },
     ...(signInRequired ? { signInRequired } : {}),
+    ...(builtIn ? { builtIn } : {}),
     ...(storage === 'backend'
       ? { storage, ...(startsIn(settings, channel, env) ? { startsInEarly: true } : {}), companyTools: { getCompany: 'get_company', updateCompany: 'update_company' } }
       : {}),
     claude: {
       get: ['claude', 'mcp', 'get', name],
-      add: ['claude', 'mcp', 'add', '--transport', 'http', '--scope', 'user', '--client-id', settings.clientId,
-        '--callback-port', port, name, mcpUrl],
+      panel: mcpPanel(name, builtIn, env),
+      ...(builtIn ? { logout: ['claude', 'mcp', 'logout', builtInServer(name)] } : {
+        add: ['claude', 'mcp', 'add', '--transport', 'http', '--scope', 'user', '--client-id', settings.clientId,
+          '--callback-port', port, name, mcpUrl]
+      }),
+      // Also with a built-in connection: one the user added before it. Claude Code shows only that one when both have the same address.
       remove: ['claude', 'mcp', 'remove', '--scope', 'user', name]
     },
     codex: {
-      add: ['codex', 'mcp', 'add', name, '--url', mcpUrl, '--oauth-client-id', settings.clientId],
+      get: ['codex', 'mcp', 'get', name],
+      // Shows `OAuth` for a server that is signed in, and `Not logged in` for one that isn't.
+      list: ['codex', 'mcp', 'list'],
+      // Signs in by itself, also when the server exists: it replaces it and never says so.
+      ...(builtIn ? {} : { add: ['codex', 'mcp', 'add', name, '--url', mcpUrl, '--oauth-client-id', settings.clientId] }),
       login: ['codex', 'mcp', 'login', name],
+      // `remove` keeps the sign-in, so signing out needs both.
+      logout: ['codex', 'mcp', 'logout', name],
       remove: ['codex', 'mcp', 'remove', name]
     }
   };

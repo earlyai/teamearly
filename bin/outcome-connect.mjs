@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {withCompanyConfigLock} from './company-registry.mjs';
-import {companyDefault,companyLocations,configFile,driveAbove,folderProblem,isNoted,isShared,isWhereTheTeamHasIt,outcomeStorageLocations,outcomeStorageSettings,outputContentStore,storagePlace,withConnected} from './outcome-storage.mjs';
+import {companyDefault,companyLocations,configFile,drivesOfKind,folderProblem,hasMoved,isNoted,isShared,isWhereTheTeamHasIt,outcomeStorageLocations,outcomeStorageSettings,outputContentStore,startOfDrive,storagePlace,withConnected} from './outcome-storage.mjs';
 import {driveName,findDrives,locateShared,realFolder,sharedAt,takesFiles} from './shared-drives.mjs';
+import {below} from './shared-path.mjs';
 import {json,readConfig,replaceFile,requireThat} from './store.mjs';
 
 const real=folder=>{try {return fs.realpathSync(folder);} catch {return undefined;}};
@@ -16,7 +17,7 @@ const departments=data=>data.dirs(['knowledge','teams']);
  * What this computer remembers for the company: `folders` by place, null for one the user disconnected; `drives` [{drive,
  * root}]; and `at`, by place, what Early had when that folder was connected; see isWhereTheTeamHasIt.
  */
-const remembered=(company,settings=readConfig(configFile()))=>({settings,folders:settings.outcomeStorage?.[company.id] ?? {},drives:settings.sharedDrives?.[company.id] ?? [],at:settings.sharedPaths?.[company.id] ?? {}});
+const remembered=(company,settings=readConfig(configFile()))=>({settings,folders:settings.outcomeStorage?.[company.id] ?? {},drives:settings.driveStarts?.[company.id] ?? [],at:settings.sharedPlaces?.[company.id] ?? {}});
 /** Whether a folder is this place's own, which only its ID file proves. */
 const isItsOwn=(data,company,place,folder)=>{
   try {return typeof folder==='string' && !folderProblem(data,company,place,folder);} catch {return false;}
@@ -34,38 +35,43 @@ function nearIn(data,company,place,root) {
   return at ? real(at) : undefined;
 }
 /**
- * The place's folder, where it can be connected without a question, or undefined. An ID file is copied with its folder, so
- * a backup or a drive that no longer syncs has one too. So only the shared path itself counts, and:
- * - a folder that was connected (`bound`) is looked for only when the team moved it since, and it was at its shared path
- *   then (`at.driveRoot`): in that same drive, unless the team moved it to another kind of drive. In any other case what
- *   is there is a copy, however long the folder is away;
- * - for any other, every drive it can be in has to be there, only one of them may have it, and no folder around that one.
+ * Where the drive starts that is certainly the team's, for a place in this kind of drive, or undefined: `from`, or else the
+ * one that the user showed. With another drive of that kind here, the team's folder can as well be in that one, or on its
+ * way there. Only the user's own area doesn't count beside a drive that is found and shared.
  */
-function findKnown(data,company,place,drives,bound,at) {
-  if(!place.path) return undefined;
-  const same=drives.filter(({drive})=>drive===place.drive).map(({root})=>root);
-  let roots=same;
-  if(bound) {
-    if(at?.root!==bound || !at.driveRoot || isNoted(at,place,bound)) return undefined;
-    if(at.drive===place.drive) roots=[at.driveRoot];
-  }
-  if(!roots.every(root=>real(root))) return undefined;
-  const found=roots.flatMap(root=>{const folder=exactlyIn(data,company,place,root);return folder ? [{root:folder,driveRoot:root}] : [];});
-  const [one]=found;
-  if(!one || new Set(found.map(({root})=>root)).size>1 || !isApart(data,one.root)) return undefined;
-  for(let up=path.dirname(one.driveRoot);up!==path.dirname(up);up=path.dirname(up)) if(exactlyIn(data,company,place,up)) return undefined;
-  return one;
+function certainStart(company,place,settings,from) {
+  const {shown,here}=drivesOfKind(place.drive,company,settings),start=from ?? shown[0]?.root;
+  const isTeams=here.some(({root,personal})=>root===start && !personal);
+  return [...shown,...here].some(({root,personal})=>root!==start && !(isTeams && personal)) ? undefined : start;
+}
+/** Whether a folder around this start of a drive has the place's folder at the shared path too: then the drive can start there. */
+function isAroundToo(data,company,place,driveRoot) {
+  for(let up=path.dirname(driveRoot);up!==path.dirname(up);up=path.dirname(up)) if(exactlyIn(data,company,place,up)) return true;
+  return false;
+}
+/**
+ * The place's folder, where it can be connected without a question, or undefined. An ID file is copied with its folder, so
+ * a backup or a drive that no longer syncs has one too. So only the shared path itself counts, in the drive that is
+ * certainly the team's, and no folder around that drive may have it too. A folder that was connected (`bound`) is looked
+ * for only when the team moved it since, and it was at its shared path then (`at.driveRoot`): in that same drive, unless
+ * the team moved it to another kind of drive. In any other case what is there is a copy, however long the folder is away.
+ */
+function findKnown(data,company,place,settings,bound,at) {
+  if(!place.path || (bound && (!at?.driveRoot || !hasMoved(at,place,bound)))) return undefined;
+  const driveRoot=certainStart(company,place,settings,bound && at.drive===place.drive ? at.driveRoot : undefined),root=driveRoot && exactlyIn(data,company,place,driveRoot);
+  return root && isApart(data,root) && !isAroundToo(data,company,place,driveRoot) ? {root,driveRoot} : undefined;
 }
 /**
  * How a place is connected on this computer. `state` is 'connected' (with `root`), 'needs-folder' (never connected here),
- * 'disconnected' (by the user), 'folder-missing' (it was connected, or its drive is known, and the folder isn't there) or
- * 'folder-moved' (`folder` is connected, but the team has another place for it now, so nothing more is saved there).
+ * 'disconnected' (by the user), 'folder-missing' (it was connected, or its drive is certain, and the folder isn't there),
+ * 'folder-moved' (`folder` is connected, but the team has another place for it now) or 'confirm-folder' (`folder` is
+ * connected, but nothing here says whether it is the team's or an old copy). Nothing more is saved there in the last two.
  * All but the first come with what the user needs to answer: its name, its shared path and the drives found here.
  */
 export function connection(data,company,place) {
-  const {settings,folders,drives}=remembered(company),bound=folders[place.id],isOwn=isItsOwn(data,company,place,bound);
+  const {settings,folders,at}=remembered(company),bound=folders[place.id],isOwn=isItsOwn(data,company,place,bound);
   if(isOwn && isWhereTheTeamHasIt(company,place,bound,settings)) return {state:'connected',storageId:place.id,name:place.name,root:bound};
-  return {...(isOwn ? {folder:bound} : {}),state:isOwn ? 'folder-moved' : bound===null ? 'disconnected' : bound || drives.some(({drive})=>drive===place.drive) ? 'folder-missing' : 'needs-folder',storageId:place.id,name:place.name,
+  return {...(isOwn ? {folder:bound} : {}),state:isOwn ? hasMoved(at[place.id],place,bound) ? 'folder-moved' : 'confirm-folder' : bound===null ? 'disconnected' : bound || (place.path && certainStart(company,place,settings)) ? 'folder-missing' : 'needs-folder',storageId:place.id,name:place.name,
     ...(place.path ? {path:place.path,drive:place.drive,driveName:driveName(place.drive),
       suggestions:findDrives().filter(({drive})=>drive===place.drive).map(({root,personal})=>({root,personal}))} : {suggestions:[]})};
 }
@@ -79,30 +85,34 @@ const allPlaces=(data,company)=>[...(companyLocations(company) ?? []).map(({id})
 /**
  * Connects, without a question, each place whose folder is in a drive that the user showed before: a second department's,
  * or one that the team renamed or moved in the drive. Never one the user disconnected. Returns the names of those it connected.
- * It also notes what Early has for a folder that is just where the team has it, when that isn't noted yet.
+ * It also notes what Early has for a folder that is just where the team has it, when that isn't noted yet, and that the
+ * team moved one that can't be followed: that stays until the user answers or it can be followed, whatever Early has later.
  */
 export function connectKnown(data,company) {
-  const {settings,folders,drives,at}=remembered(company);
+  const {settings,folders,at}=remembered(company);
   const found=allPlaces(data,company).flatMap(place=>{
     const bound=folders[place.id];
     if(bound===null || !place.path) return [];
     if(bound && !isNoted(at[place.id],place,bound) && isItsOwn(data,company,place,bound) && isWhereTheTeamHasIt(company,place,bound,settings)) {
-      return [{place,bound,root:bound,driveRoot:driveAbove(bound,place.path)}];
+      return [{place,bound,root:bound,driveRoot:startOfDrive(bound,place)}];
     }
-    const known=findKnown(data,company,place,drives,bound,at[place.id]);
-    return known ? [{place,bound,...known,isNew:true}] : [];
+    const known=findKnown(data,company,place,settings,bound,at[place.id]);
+    if(known) return [{place,bound,...known,isNew:true}];
+    const was=at[place.id];
+    return bound && hasMoved(was,place,bound) && !was.moved ? [{place:{id:place.id,path:was.path,drive:was.drive},bound,root:bound,driveRoot:was.driveRoot,moved:true}] : [];
   });
   if(!found.length) return [];
   return withCompanyConfigLock(configFile(),()=>{
-    const now=remembered(company),mine=found.filter(({place,bound})=>now.folders[place.id]===bound);
-    if(mine.length) remember(company,now,mine.map(({place,root,driveRoot})=>({id:place.id,root,place,driveRoot})));
+    // What the user answered meanwhile stays, also a yes for the same folder: that changes only its note.
+    const now=remembered(company),mine=found.filter(({place:{id},bound})=>now.folders[id]===bound && json(now.at[id] ?? null)===json(at[id] ?? null));
+    if(mine.length) remember(company,now,mine.map(({place,root,driveRoot,moved})=>({id:place.id,root,place,driveRoot,moved})));
     return mine.filter(({isNew})=>isNew).map(({place})=>place.name);
   });
 }
 /** Saves `connected` (see withConnected), and the drive that the user showed. */
 function remember(company,{settings,drives},connected,drive) {
   const known=drive && !drives.some(item=>item.drive===drive.drive && item.root===drive.root) ? [...drives,drive] : drives;
-  replaceFile(configFile(),json({...withConnected(settings,company,connected),...(known.length ? {sharedDrives:{...settings.sharedDrives,[company.id]:known}} : {})}));
+  replaceFile(configFile(),json({...withConnected(settings,company,connected),...(known.length ? {driveStarts:{...settings.driveStarts,[company.id]:known}} : {})}));
 }
 
 const placeOf=(data,company,storageId)=>{
@@ -121,14 +131,18 @@ function connect(data,company,{storageId,driveRoot,folder}) {
   if(driveRoot!==undefined) {
     requireThat(place.path,'Early doesn\'t have where '+place.name+' is in the drive. Pick the folder itself');
     root=exactlyIn(data,company,place,there);
-    const near=root ? undefined : nearIn(data,company,place,there);
+    // The same when the drive can start elsewhere: this is inside a drive that is found here, or a folder around it has the path too.
+    const starts=findDrives().map(({drive,root:found})=>({drive,root:typed(found)})),canBeWrong=()=>!starts.some(found=>found.drive===place.drive && found.root===there) &&
+      (starts.some(found=>found.root && below(there,found.root)!==undefined) || isAroundToo(data,company,place,there));
+    const near=root ? canBeWrong() ? root : undefined : nearIn(data,company,place,there);
     if(near) return {status:'found-elsewhere',storageId:place.id,name:place.name,folder:near};
     requireThat(root,'I can\'t find "'+place.path+'" there. Check that '+driveName(place.drive)+' is running and that you have access to the folder, or pick the folder itself. Nothing was changed');
   }
   requireThat(isApart(data,root),'Outcome storage must be outside the company folder and its ancestors');
   const why=folderProblem(data,company,place,root);
   requireThat(!why,why+' Nothing was changed');
-  const start=driveRoot!==undefined ? there : driveAbove(root,place.path);
+  // The folder itself shows where the drive starts only when that is a drive that is found here: an old copy's path can end the same.
+  const start=driveRoot ? there : place.path && drivesOfKind(place.drive,company,{}).here.map(found=>found.root).find(found=>found===startOfDrive(root,place));
   withCompanyConfigLock(configFile(),()=>remember(company,remembered(company),[{id:place.id,root,place,driveRoot:start}],start && {drive:place.drive,root:start}));
   return {status:'connected',storageId:place.id,name:place.name,root,...(takesFiles(root) ? {} : {readOnly:true}),alsoConnected:connectKnown(data,company)};
 }

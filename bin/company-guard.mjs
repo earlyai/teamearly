@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { readBackendSettings } from './backend.mjs';
+import { builtInTools, readBackendSettings } from './backend.mjs';
 import { stateFile } from './updates.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -17,7 +17,7 @@ const idOf = (value) => typeof value === 'string' && ID.test(value) ? value : un
 /** The guarded tool a call is for, or undefined. `-test` is the connection online test runs use. */
 function toolOf(name, pluginRoot) {
   const { serverName } = readBackendSettings(pluginRoot);
-  return ['get_company', 'whoami'].find((tool) => [serverName, `${serverName}-test`].some((server) => name === `mcp__${server}__${tool}`));
+  return ['get_company', 'whoami'].find((tool) => [`mcp__${serverName}__`, `mcp__${serverName}-test__`, builtInTools(serverName)].some((start) => name === start + tool));
 }
 
 /** Where this conversation's calls are noted: one line each, so calls made at once never lose one. */

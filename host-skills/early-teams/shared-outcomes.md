@@ -10,7 +10,7 @@ own folder also keeps the working files of the person who chose it.
 ## When to check
 
 - **A company was just opened on this computer:** `outcomes-folder` with `{"action":"check"}`, before you say that the company is ready.
-- **Before `start-task`:** the same with `contributorIds`, the AI employees in the plan. One question covers every department in the same drive.
+- **Before `start-task`:** the same with `contributorIds`, the AI employees in the plan. One answer about where the drive starts often covers every department in it; otherwise ask about each folder that still isn't `connected`.
 - **After `start-task` and `resume-task`:** `outcomeFolders` in the result lists what still needs an answer. Don't repeat a question that was skipped in this conversation.
 
 Ask only about a folder that isn't `connected`. When nothing is returned, say nothing about folders.
@@ -20,7 +20,8 @@ Ask only about a folder that isn't `connected`. When nothing is returned, say no
 | `needs-folder` with a `path` | Ask "Outcomes for <company or department> are in <driveName>, in "<path>". Where is your <driveName> on this computer?" Offer each `suggestions` root as a choice, another folder, and "Skip" |
 | `needs-folder` without a `path` | Ask "Outcomes for <department> are in a shared folder called <name>. Where is that folder on this computer?" with "Skip" |
 | `folder-missing` | Say "I can't find "<path>". Check that <driveName> is running, or ask <owner> for access." (without a `path`, the folder's name). Offer to pick the folder, and "Skip" |
-| `folder-moved` | Say "Your team now keeps outcomes in "<path>" in <driveName>, and I can't find it on this computer. Has your drive finished syncing?" Offer to pick the folder, and "Skip". `folder` is the one used until now: connect it only when the user says that it is still the team's folder |
+| `folder-moved` | Ask "Your team now keeps outcomes in "<path>" in <driveName>. Where is that folder on this computer? If it isn't there yet, your drive may still be syncing." Offer to pick the folder, and "Skip". `folder` is the one used until now: connect it only when the user says that it is still the team's folder |
+| `confirm-folder` | Ask "Your team's outcomes folder is "<path>" in <driveName>. This computer uses <folder>. Is that still your team's folder, and not an older copy?" Offer "Yes", another folder, and "Skip". After a yes, connect it as `folder`. Never answer for the user |
 | `disconnected` | The user turned it off here. Don't ask before a task. Offer to connect it only when an outcome has to be saved or opened |
 
 "Skip" is always a choice, and the task goes on without the folder.
@@ -38,9 +39,10 @@ The company's folder can be changed by its owner or a team admin. For one depart
    - `drafts-visible`: everyone who has access to this folder can see drafts too.
    - `files-stay`: outcomes that are already saved stay in the old folder, and still open from there.
    - `personal-area`: this folder is in the user's own area of the drive. Teammates can use it only if it is shared with them.
+   - `teammates-not-asked`: the team already has this path, so teammates aren't asked again. If this is the same folder, that is fine. If it is a new copy in another drive, their outcomes still go to the old one: suggest another name for the new folder first. If the user goes on, each teammate has to connect it.
 4. End with one question. After a yes in their next message, run the same with `reviewToken`, `--confirm` and `earlyAccess`, as [Work directly in Early](early-direct.md) says for every change.
 
-When the team moved or renamed its folder, choose it again at its new path: it stays the same folder, and teammates follow by themselves.
+When the team moved or renamed its folder, choose it again at its new path: it stays the same folder. Teammates with only one drive of that kind mostly follow by themselves, and the others are asked once. Until they answer, nothing is saved in the old one. Only a move to the same path in another drive isn't noticed: see `teammates-not-asked`.
 After it is turned off, new outcomes stay on each person's computer, and teammates can't open their files. Say so before the question.
 
 ## Connect it

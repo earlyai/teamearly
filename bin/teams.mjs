@@ -2,7 +2,7 @@ import { outcomeGroup, outcomeGroups } from './outcome-groups.mjs';
 import { taskSession, attachTaskSession } from './task-sessions.mjs';
 import {migrateWorkflowTypes, workflowContent} from './workflow-types.mjs';
 import { configureAssistant } from './assistant-setup.mjs';
-import {companyOperation, companyReviewToken, companyPreviewNext, requireReviewedCompany, withCompanyConfigLock, eligibleWelcome, onboardingHandoff} from './company-registry.mjs';
+import {companyOperation, companyReviewToken, companyPreviewNext, companySavedNext, requireReviewedCompany, withCompanyConfigLock, eligibleWelcome, onboardingHandoff} from './company-registry.mjs';
 import {fileMessage,heldRefusal,fileState,nameFolders,revisionFileAccess,configureOutcomeStorage,outcomeLocationsPlan,outcomeStorageLocations,outcomeStorageSettings,recordOutcomeLocations,outputContentStore,prepareOutputFiles,saveOutputBundle,previousWorkspaceOf} from './outcome-storage.mjs';
 import { authorshipOf, isoTime, stampChangedRecords, stampRecord, nextRecordMetadata } from './record-metadata.mjs';
 import { choiceTime, outcomeListing, recordVisible, updateTaskListings, VISIBILITY_FILE, visibilityFile, withCarriedVisibility, withListing } from './outcome-visibility.mjs';
@@ -146,7 +146,7 @@ const operations = {
   'set-outcome-visibility': '{outputId, revisionId, visible} change whether the outcome is listed (dashboard, and the web app after output sync) only',
   'show-output': '{outputId, revisionId?} read the output and its current approved revision',
   'outcome-groups': '{functionKey} list existing approved Outcome groups and display names before suggesting a destination',
-  'outcomes-folder': '{action:"check", contributorIds? | functionKey?} the shared folders that outcomes of these AI employees\' departments, or of this department, go to (neither: the company\'s own), each with state (connected | needs-folder | folder-missing | folder-moved | disconnected), storageId, name, path, driveName, suggestions [{root, personal}] and owner; {action:"connect", storageId, driveRoot (where the user\'s drive starts) | folder (the shared folder itself)} (found-elsewhere with `folder`: nothing changed, ask whether it is the one; readOnly: this user can\'t add files) and {action:"disconnect", storageId}, with --confirm, change only this computer and send nothing to Early; {action:"set", root, driveRoot?} chooses or changes the company\'s own folder for the whole team and {action:"off"} turns it off: preview first, then the same with reviewToken, --confirm and earlyAccess (needs-drive-root: ask where the drive starts)',
+  'outcomes-folder': '{action:"check", contributorIds? | functionKey?} the shared folders that outcomes of these AI employees\' departments, or of this department, go to (neither: the company\'s own), each with state (connected | needs-folder | folder-missing | folder-moved | confirm-folder | disconnected), storageId, name, path, driveName, suggestions [{root, personal}] and owner; {action:"connect", storageId, driveRoot (where the user\'s drive starts) | folder (the shared folder itself)} (found-elsewhere with `folder`: nothing changed, ask whether it is the one; readOnly: this user can\'t add files) and {action:"disconnect", storageId}, with --confirm, change only this computer and send nothing to Early; {action:"set", root, driveRoot?} chooses or changes the company\'s own folder for the whole team and {action:"off"} turns it off: preview first, then the same with reviewToken, --confirm and earlyAccess (needs-drive-root: ask where the drive starts)',
   'outcome-location': '{outputId} or {functionKey, categoryKey, title, group?, name?, keepHere? (as save-output takes it)} the Outcomes folder an outcome goes to: storage label, group, name, path, and whether that storage is connected here',
   'workflow-migration': '{classifications?:[{hireId,playbookId,workflowType,provenance?}]} preview workflow classification',
   'workflow-cleanup': '{reviewToken?, approverId?} preview the workflow changes that record what workflow lists only hide: a paired head\'s own team workflow replacing the shared "Build and lead my team" (replacesDefault), and archiving onboarding workflows left over once an AI employee is no longer new. Returns status none or preview with changes [{hireId, name, playbookId, title, action (replace-default or archive), replacesDefault?, replacedTitle?, reason}] and a reviewToken; save all of them as approved workflow changes with reviewToken, the approving human\'s approverId and --confirm',
@@ -1508,7 +1508,8 @@ function execute(command, args, options, locked = false) {
       json(org));
     data.create(companyPath, json(company));
     if (args.makeDefault === true) setDefault(data.root, company.id);
-    return { company, workspace: data.root, owner, savedDefault: args.makeDefault === true };
+    // The company operation adds its own.
+    return { ...(options.reviewed === true ? {} : companySavedNext(args, earlyOn())), company, workspace: data.root, owner, savedDefault: args.makeDefault === true };
   }
   requireThat(selection, 'Pass the confirmed --workspace path; use workspace to inspect the saved default');
   const { data: files, company } = checked(selection);

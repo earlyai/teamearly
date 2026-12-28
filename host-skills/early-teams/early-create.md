@@ -7,8 +7,8 @@ with `local: true`, also while signed in, and make no Early call for it. Naming 
 **Words.** There is one way to have a company. Never say that there are two, never ask where to keep it, and never mention a folder (except a shared folder for its outcomes, when the user asked for one), this computer, a copy,
 access, a token or an ID. Say that the company is created only after `saved`.
 
-1. **Signed out** (no `get_company` tool, or it says to sign in): create nothing. Say "To create <company>, sign in to Early first." and offer **sign-in** in
-   [Connect to your Early account](early-account.md). Keep the details they gave, and go on from step 2 afterwards. Never offer or make a local company instead.
+1. **Signed out** (no `get_company` tool, or it says to sign in): create nothing. Say "To create <company>, sign in to Early first." (without a name yet, "your company") and in the same reply start **sign-in** in
+   [Connect to your Early account](early-account.md), without asking whether to. Once they are signed in, go on from step 2 by yourself, with the details they gave. Never offer or make a local company instead.
 2. **Look first.** Call `whoami`, then `get_company` with `ifExists: true`.
    - No company, or a placeholder from before: go on. First ask the question about archived companies in step 7 of [Company in Early](early-company.md), when there are any.
    - The team has a company: follow **The team has a company** in that step 7.

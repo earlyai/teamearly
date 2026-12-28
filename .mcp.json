@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "teamearly": {
+      "type": "http",
+      "url": "https://api.startearly.ai/mcp",
+      "oauth": {
+        "clientId": "early-teams-plugin",
+        "callbackPort": 53682
+      }
+    }
+  }
+}

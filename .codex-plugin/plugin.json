@@ -1,7 +1,7 @@
 {
   "name": "teamearly",
-  "version": "0.3.76",
-  "description": "Hire and manage AI employees for your company with your Early account. After installing, start a new session and say \"Sign me in to TeamEarly\".",
+  "version": "0.3.77",
+  "description": "Hire and manage AI employees for your company with your Early account. After installing, start a new session and say \"Create my TeamEarly company\".",
   "author": {
     "name": "Early Technologies"
   },
@@ -11,5 +11,6 @@
     "shortDescription": "Hire and work with AI employees, with your Early account.",
     "developerName": "Early Technologies",
     "category": "Productivity"
-  }
+  },
+  "mcpServers": "./.mcp.json"
 }

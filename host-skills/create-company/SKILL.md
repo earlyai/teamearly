@@ -1,6 +1,6 @@
 ---
 name: create-company
-description: Set up a local company workspace in TeamEarly.
+description: Create your company in TeamEarly, or join your team's.
 ---
 
 # Create Company

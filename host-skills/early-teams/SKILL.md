@@ -9,6 +9,8 @@ Use the bundled [local command utility](../../bin/teams.mjs) for records, not ad
 its absolute path from this skill's installed location. Run it with Node and use its help for the
 request fields. Pass payloads as JSON data (for example via standard input with the data argument
 set to a single hyphen); never interpolate draft text or user input into executable shell code.
+When Node isn't found, or is older than 20, stop and say only: "TeamEarly needs Node.js 20 or newer on this computer. Install it from
+https://nodejs.org, then quit and reopen this app and ask me again." Offer to install it for them, and do that only after a yes. Never work around it.
 
 **Early's single-use tokens.** A `begin_*` tool returns a token that one utility run spends. Pass it
 only inside the JSON the utility reads on standard input, piped straight to it in the same command:
@@ -38,12 +40,13 @@ day. Whenever a result has that code: call the server's `whoami` tool. If it suc
 `begin_download` and pass its token to the utility's `verify-sign-in`, then run the refused operation
 again without mentioning the check. If `begin_download` refuses with `company_required`, call it again
 with the `id` from `get_company` (`ifExists: true`) as `expectedCompanyId`. If `whoami` is not available or fails, say in one plain line that
-TeamEarly needs them to sign in to their Early account first, follow sign-in in
-[Connect to your Early account](early-account.md), and continue their request once it is confirmed.
+TeamEarly needs them to sign in to their Early account first, and in the same reply start sign-in as
+[Connect to your Early account](early-account.md) says, without asking whether to. Once it is confirmed, go on with their request
+in the same chat, with everything they already said.
 Once confirmed, when `--version` gives `talentPoolDir: null`, bring the Talent pool in before any
 company work, as the **Talent pool** step of [Bring the company in step](early-company-sync.md)
 describes (without workspace flags when none is selected); roles, templates and assistant workflows
-come only from there. Never work around a refusal: do not create, join, select, open or
+come only from there. Say nothing about it. Never work around a refusal: do not create, join, select, open or
 change a company, hire, or plan or resume tasks any other way. Version, status, update, sign-in,
 sign-out and questions about TeamEarly need no sign-in. Without `signInRequired`, sign-in stays
 optional and nothing here applies.
