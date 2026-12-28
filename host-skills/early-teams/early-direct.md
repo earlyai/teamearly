@@ -66,6 +66,7 @@ team and nothing else has to be sent or checked (a revision of Early's in its re
 | This department already has knowledge, and it stays … | Tell the user where its knowledge is and that choosing another place doesn't move it, so nothing changed. When it says how to go on here, offer that |
 | In Early, `<department>` keeps its knowledge somewhere else | Tell the user where. When this computer already has knowledge for it, offer to go on with that: `department` `storage` with the place it is in now. Otherwise ask where it should be kept. Save that, then the brief |
 | The files of an outcome are not all on this computer | Say so, and that it can be done on a computer that has them, or here once the files are put back. Its record, summary and links can still be read here |
+| … isn't connected on this computer | An outcomes folder is missing here. Follow [The team's shared outcomes folder](shared-outcomes.md) |
 | A record is not here as in Early | It can't be changed from this computer. Say which one, and offer to update TeamEarly |
 | Early can't save or did not accept a record | Give its reason and offer to fix it |
 
@@ -102,6 +103,7 @@ Never create a workspace for it with `company` or `create-company`: that makes a
 
 **Adding somebody else**, in any company kept in Early: `add-person` with their `name` and, as `approverId`, the ID of the person who asked for it. Never link an account to them.
 
+Check the team's outcomes folder as [The team's shared outcomes folder](shared-outcomes.md) says.
 Then say that <company> is ready here, and who they are in it. The owner is the `owner` from `get_company`; ask who owns it only on `choose-owner`, and never call `update_company` with an owner here.
 Continue as [Continue onboarding](companies.md#continue-onboarding) says, on the `existing-company` route.
 

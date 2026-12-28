@@ -7,7 +7,7 @@
 // The plugin uploads outputs itself with a single-use token, and downloads tasks and outputs the same way, so records
 // never pass through the conversation. Each output's Early link ({revision, sha256}) is kept beside
 // it in early.json, so recording a match never changes the output itself.
-import { addOutcomeStorageLocations, outcomeStorageSettings, outputContentStore } from './outcome-storage.mjs';
+import { addOutcomeStorageLocations, outputContentStore, storagePlace } from './outcome-storage.mjs';
 import { keptInEarly } from './backend.mjs';
 import { digest, json, key, requireThat } from './store.mjs';
 import { normalizedName } from './early-limits.mjs';
@@ -345,7 +345,7 @@ function knownLocation(data, record, earlyLocations, localDepartments) {
   const functionKey = record.functionKey;
   const fromEarly = Array.isArray(earlyLocations?.[functionKey]) ? earlyLocations[functionKey].find(entry => entry?.id === record.storageId) : undefined;
   let label;
-  try { label = outcomeStorageSettings(data, functionKey).locations.find(entry => entry.id === record.storageId)?.label; }
+  try { label = storagePlace(data, data.load(['company.json']), functionKey, record.storageId)?.label; }
   catch { return { storedElsewhere: true }; } // unreadable settings here: never fail the download
   if (!label && fromEarly && localDepartments.includes(functionKey)) {
     // The name just added is the one to show; only a failed add leaves the output stored elsewhere.

@@ -49,6 +49,7 @@ import { earlierOutcome, recentHistory, sameOutcome, withOutcomeHistory } from '
 import { checkReviewed, checkUpdatable, outcomeUpdatePreview, updatedSummary, updateOutcomeArgs, versionStep } from './update-outcome.mjs';
 import { findTaskArgs, findTasks } from './find-task.mjs';
 import { backfillOutcome, withBackfilledOutcome } from './outcome-backfill.mjs';
+import { connectKnown, destination, foldersToConnect, outcomesFolder, requireEditable,requireFolder } from './outcome-connect.mjs';
 import { newOutcomeLocation, outcomeLocationPreview, outcomePlacement, placeLater, placeOutcomes, resultFiles, withoutPaths } from './outcomes-folder.mjs';
 
 const operations = {
@@ -144,7 +145,8 @@ const operations = {
   'set-outcome-visibility': '{outputId, revisionId, visible} change whether the outcome is listed (dashboard, and the web app after output sync) only',
   'show-output': '{outputId, revisionId?} read the output and its current approved revision',
   'outcome-groups': '{functionKey} list existing approved Outcome groups and display names before suggesting a destination',
-  'outcome-location': '{outputId} or {functionKey, categoryKey, title, group?, name?} the Outcomes folder an outcome goes to: storage label, group, name, path, and whether that storage is connected here',
+  'outcomes-folder': '{action:"check", contributorIds? | functionKey?} the shared folders that outcomes of these AI employees\' departments, or of this department, go to (neither: the company\'s own), each with state (connected | needs-folder | folder-missing | disconnected), storageId, name, path, driveName, suggestions [{root, personal}] and owner; {action:"connect", storageId, driveRoot (where the user\'s drive starts) | folder (the shared folder itself)} (found-elsewhere with `folder`: nothing changed, ask whether it is the one; readOnly: this user can\'t add files) and {action:"disconnect", storageId}, with --confirm, change only this computer and send nothing to Early',
+  'outcome-location': '{outputId} or {functionKey, categoryKey, title, group?, name?, keepHere? (as save-output takes it)} the Outcomes folder an outcome goes to: storage label, group, name, path, and whether that storage is connected here',
   'workflow-migration': '{classifications?:[{hireId,playbookId,workflowType,provenance?}]} preview workflow classification',
   'workflow-cleanup': '{reviewToken?, approverId?} preview the workflow changes that record what workflow lists only hide: a paired head\'s own team workflow replacing the shared "Build and lead my team" (replacesDefault), and archiving onboarding workflows left over once an AI employee is no longer new. Returns status none or preview with changes [{hireId, name, playbookId, title, action (replace-default or archive), replacesDefault?, replacedTitle?, reason}] and a reviewToken; save all of them as approved workflow changes with reviewToken, the approving human\'s approverId and --confirm',
   'save-workflow-migration': '{classifications,reviewToken,approverId} save reviewed workflow types',
@@ -166,8 +168,8 @@ const STARTING_HEADS = [
   ['sales','Sales','Finds, wins and keeps customers.','sales/head-of-sales'],
   ['operations','Operations','Keeps the company running: people, admin and internal processes.','operations/head-of-operations']
 ];
-const readOnly = new Set(['refresh-from-early','open-from-early','verify-sign-in','forget-sign-in','talent-pool-roles','talent-pool-workflow','talent-pool-status','team-from-early','import-team','workflow-migration','workflow-cleanup','company','migrate-preview','migrate-start','migrate-records','bookkeeping-gaps','compare-with-early','task-sync-state','task-upload-plan','output-sync-state','output-upload-plan','import-task','import-meeting-settings','people-sync-state','employee-sync-state','employee-document-sync-state','employee-document-event-sync-state','employee-document-upload-plan','migrate-context','department-outcome-storage-read','department-outcome-locations-plan','department-storage-read','department-sync-state','department-head-sync-state', 'meeting-workflow', 'list-meeting-actions', 'list-meetings', 'show-meeting', 'workspace', 'workspace-timezone', 'department-roster', 'preview-hire', 'preview-join', 'read-context', 'preview-context', 'import-context', 'preview-retirement', 'preview-counterpart', 'list-playbooks', 'list-business-workflows', 'list-tasks', 'find-task', 'update-outcome', 'read-task-context', 'resume-task', 'preview-close-task', 'preview-outcome-backfill', 'show-output', 'outcome-location', 'outcome-groups']);
-const refreshAfter = new Set(['migrate-open','open-from-early','save-import-team','save-workflow-migration','save-workflow-cleanup','save-import-task','download','save-migrate-context','configure-meeting-workflow','save-import-meeting-settings','set-outcome-visibility','repair-meeting','save-meeting', 'create-company', 'rename-company', 'link-owner', 'add-person', 'save-context', 'save-import-context', 'department-join', 'hire', 'start-team', 'retire-employee', 'task-feedback', 'task-session', 'start-task', 'complete-step', 'close-task', 'save-outcome-summary', 'save-update-outcome', 'backfill-outcome-summaries', 'save-output', 'approve-output', 'migrate-organization']);
+const readOnly = new Set(['outcomes-folder-check','refresh-from-early','open-from-early','verify-sign-in','forget-sign-in','talent-pool-roles','talent-pool-workflow','talent-pool-status','team-from-early','import-team','workflow-migration','workflow-cleanup','company','migrate-preview','migrate-start','migrate-records','bookkeeping-gaps','compare-with-early','task-sync-state','task-upload-plan','output-sync-state','output-upload-plan','import-task','import-meeting-settings','people-sync-state','employee-sync-state','employee-document-sync-state','employee-document-event-sync-state','employee-document-upload-plan','migrate-context','department-outcome-storage-read','department-outcome-locations-plan','department-storage-read','department-sync-state','department-head-sync-state', 'meeting-workflow', 'list-meeting-actions', 'list-meetings', 'show-meeting', 'workspace', 'workspace-timezone', 'department-roster', 'preview-hire', 'preview-join', 'read-context', 'preview-context', 'import-context', 'preview-retirement', 'preview-counterpart', 'list-playbooks', 'list-business-workflows', 'list-tasks', 'find-task', 'update-outcome', 'read-task-context', 'resume-task', 'preview-close-task', 'preview-outcome-backfill', 'show-output', 'outcome-location', 'outcome-groups']);
+const refreshAfter = new Set(['outcomes-folder-connect','outcomes-folder-disconnect','migrate-open','open-from-early','save-import-team','save-workflow-migration','save-workflow-cleanup','save-import-task','download','save-migrate-context','configure-meeting-workflow','save-import-meeting-settings','set-outcome-visibility','repair-meeting','save-meeting', 'create-company', 'rename-company', 'link-owner', 'add-person', 'save-context', 'save-import-context', 'department-join', 'hire', 'start-team', 'retire-employee', 'task-feedback', 'task-session', 'start-task', 'complete-step', 'close-task', 'save-outcome-summary', 'save-update-outcome', 'backfill-outcome-summaries', 'save-output', 'approve-output', 'migrate-organization']);
 const personaOperations = new Map([['assistant-setup', 'assistant-setup'], ['playbook', 'playbook'], ['persona-profile', 'profile'], ['schedule', 'schedule']]);
 const personaWriters = new Set(['save-refreshed-team','save-import-team','save-workflow-migration','save-workflow-cleanup','department-outcome-storage','save-migrate-context','department-storage','save-context','save-import-context','mark-context-synced','assistant-setup','playbook', 'persona-profile', 'schedule',
   'start-task', 'hire', 'start-team', 'department-join', 'retire-employee', 'migrate-organization',
@@ -185,6 +187,11 @@ function resolveInvocation(command, args, confirm) {
   }
   if (command === 'import-task' && confirm && args.reviewToken !== undefined) {
     return {command:'save-import-task',args};
+  }
+  if (command === 'outcomes-folder') {
+    const {action,...input} = args;
+    requireThat(['check','connect','disconnect'].includes(action),'Choose an outcomes-folder action: check, connect or disconnect');
+    return {command:'outcomes-folder-'+action,args:input};
   }
   if (command === 'update-outcome' && confirm) return {command:'save-update-outcome',args};
   if (command === 'workflow-cleanup' && confirm && args.reviewToken !== undefined) {
@@ -3646,7 +3653,7 @@ function execute(command, args, options, locked = false) {
       stampRecord(task,null,task.planApprovedAt,undefined,planner);
       for (const step of task.steps) stampRecord(step,null,task.planApprovedAt,undefined,planner);
       data.createTree(['work',task.id],[[['brief.md'],brief],[['task.json'],json(task)]],()=>{});
-      return { ...task, taskCompletedNow: false };
+      return { ...task, taskCompletedNow: false, ...foldersToConnect(data,company,org,task.steps.map(step=>step.contributorId)) };
     }
     case 'complete-step': {
       const task = loadTask();
@@ -3692,6 +3699,7 @@ function execute(command, args, options, locked = false) {
         requireThat(args.group === undefined && args.name === undefined, 'A new version keeps its Outcomes folder; moving it comes later');
         entry = findOutput(data, args.outputId);
         entry.record = withCarriedVisibility(entry.record, visibilityFile(data, entry.dir));
+        requireThat(args.keepHere === undefined, 'keepHere is for only a new outcome; a new version stays where the outcome is');
         requireThat(args.outputKind === undefined || args.outputKind ===
           (isWorkingOutput(entry.record, entry.dir[2]) ? 'working' : 'deliverable'), 'A revision keeps its output kind');
         const previous=entry.record.revisions.at(-1)?.meetingRef;
@@ -3706,9 +3714,10 @@ function execute(command, args, options, locked = false) {
         entry = { dir: ['outputs', functionKey, categoryKey, outputId],
           record: { id: outputId, title: outputTitle(args.title), functionKey, categoryKey, outputKind,
             currentApprovedRevisionId: null, revisions: [],
-            ...(outcomeStorageSettings(data,functionKey).defaultStorageId ? {storageId:outcomeStorageSettings(data,functionKey).defaultStorageId} : {}),
+            ...newStorage(data,company,functionKey,outputKind,args.keepHere),
             ...(outputKind === 'deliverable' ? {location:newOutcomeLocation(data,functionKey,{group:args.group,name:args.name,title:args.title,categoryKey})} : {}) } };
       }
+      if (content !== undefined) requireFolder(data,company,entry,!args.outputId);
       const previous = args.outputId ? structuredClone(entry.record) : null;
       const at = now();
       const revision = addRevision(entry, task, step, {content, link, files:args.files, meetingRef:args.meetingRef, at, by:args.contributorId, previous});
@@ -3747,6 +3756,8 @@ function execute(command, args, options, locked = false) {
       requireThat(revision.producedBy.taskId === task.id && !revision.approval, 'Approve a pending revision from this task');
       requireThat(!task.approvals.some((a) => a.outputId === entry.record.id && a.revisionId === revision.id),
         'This revision already has a task decision; check its output link');
+      // Only the computer that approves an outcome places it, so its folder has to take files here.
+      if (revision.sha256 !== undefined && !isWorkingOutput(entry.record, entry.dir[2])) requireEditable(data,company,entry);
       const revisions = entry.record.revisions;
       requireThat(revision === revisions.at(-1), 'Approve the latest saved revision');
       for (const step of task.steps.filter((s) => s.kind === 'review' &&
@@ -3913,6 +3924,8 @@ function execute(command, args, options, locked = false) {
       const content = version?.content === undefined ? undefined : text(version.content, 'Output Markdown');
       const link = version?.link === undefined ? undefined : outputLink(version.link);
       if (version) prepareOutputFiles(version.files, 'v' + (entry.record.revisions.length + 1));
+      // Before the preview, so that nobody approves a version that can't be saved.
+      if (content !== undefined) requireFolder(data,company,entry);
       const preview = outcomeUpdatePreview({ task, args, entry, nameOf });
       if (approvedUse) preview.version.approvedUse = approvedUse;
       if (command === 'update-outcome') return preview;
@@ -4018,7 +4031,9 @@ function execute(command, args, options, locked = false) {
         outcomeSummaryNeeded: outcomeSummaryNeeded(task),
         readiness: task.status === 'completed' ? null : taskReadiness(data, task, brief),
         knowledge: current, contextIssues, knowledgeChanged: task.contextNeeded === undefined ? null :
-          contextIssues.length > 0 || digest(json(current)) !== task.knowledgeAtStart, outputs, nextStepIds };
+          contextIssues.length > 0 || digest(json(current)) !== task.knowledgeAtStart, outputs, nextStepIds,
+        ...foldersToConnect(data,company,org,task.steps.filter(step => step.status !== 'done').map(step => step.contributorId),
+          task.steps.flatMap(step => step.produced.map(({ outputId }) => localOutput(data, outputId)?.record).filter(Boolean))) };
     }
     case 'set-outcome-visibility': {
       const entry=findOutput(data,args.outputId);
@@ -4045,6 +4060,10 @@ function execute(command, args, options, locked = false) {
       updateTaskListings(data,entry);
       return {outputId:args.outputId,...visibility};
     }
+    case 'outcomes-folder-check':
+    case 'outcomes-folder-connect':
+    case 'outcomes-folder-disconnect':
+      return outcomesFolder(data,company,org,command.slice('outcomes-folder-'.length),args);
     case 'outcome-groups':
       return {groups:outcomeGroups(data,args.functionKey)};
     case 'outcome-location': {
@@ -4054,8 +4073,7 @@ function execute(command, args, options, locked = false) {
         const functionKey = key(args.functionKey, 'function key');
         requireThat(org.teams.some((team) => team.functionKey === functionKey), 'Unknown owning function');
         const categoryKey = key(args.categoryKey, 'category key');
-        const storageId = outcomeStorageSettings(data,functionKey).defaultStorageId;
-        entry = { dir: ['outputs', functionKey, categoryKey, 'new'], record: { title: outputTitle(args.title), ...(storageId ? {storageId} : {}),
+        entry = { dir: ['outputs', functionKey, categoryKey, 'new'], record: { title: outputTitle(args.title), ...newStorage(data,company,functionKey,'deliverable',args.keepHere),
           location: newOutcomeLocation(data,functionKey,{group:args.group,name:args.name,title:args.title,categoryKey}) } };
       }
       const record = entry.record;
@@ -4287,12 +4305,31 @@ function earlyCopy(values) {
     access:()=>refreshAccess({state:state(),companyId:company.earlyCompanyId,pluginVersion:pluginVersion(),remember}),
     postWith:token=>migrationPost(state(),token,'Early\'s access has ended. Run the same command without a token, make its call again and then run it with the new one'),
     sendUnsent:(post,{keep,accept} = {})=>sendUnsent({state:state(),company,keep,accept,post,remember,pluginVersion:pluginVersion(),run:(name,input)=>execute(name,input,values)}),
-    refresh:post=>refreshCompany({file,current,workspace:data.root,config,post,remember,
-      run:(name,input)=>execute(name,input,values),runIn:(folder,companyId)=>(name,input)=>execute(name,input,{...values,workspace:folder,'company-id':companyId})})};
+    // A folder that Early lists only now may be in a drive that the user showed before.
+    refresh:async post=>{ const result = await refreshCompany({file,current,workspace:data.root,config,post,remember,
+      run:(name,input)=>execute(name,input,values),runIn:(folder,companyId)=>(name,input)=>execute(name,input,{...values,workspace:folder,'company-id':companyId})}); connectFolders('refresh-from-early',values); return result; }};
 }
 
 /** Where Early says a department of a company kept there keeps its files, as this computer last saw it. */
 const storageInEarly = (config, data, company, functionKey) => keptInEarly(company) ? readMigration(copyFile(config,data.root,company.id)).departments?.[functionKey] : undefined;
+
+/** Where a new output's files go, as its record keeps it; see destination. `keepHere` is the user's choice for this one. */
+function newStorage(data, company, functionKey, outputKind, keepHere) {
+  requireThat(keepHere === undefined || typeof keepHere === 'boolean', 'keepHere must be true or false');
+  const {storageId} = keepHere ? {} : destination(data,company,functionKey,outputKind);
+  return storageId ? {storageId} : {};
+}
+
+/** What may read or write an outcome's files, so that a folder in a drive the user showed before is connected first. */
+const usesFolders = new Set(['refresh-from-early','start-task','resume-task','save-output','approve-output','update-outcome','save-update-outcome','show-output','outcome-location','outcomes-folder-check']);
+/** Connects those folders on this computer. When it can't, the command itself says what is missing. */
+function connectFolders(command, values) {
+  if (!values.workspace || !usesFolders.has(command)) return;
+  try {
+    const {data,company} = openWorkspace(values.workspace);
+    if (company.id === values['company-id'] && keptInEarly(company)) connectKnown(data,company);
+  } catch { /* As above. */ }
+}
 
 /** Whether this is the approved version of a deliverable. */
 function approvedAlready(data, args) {
@@ -5073,6 +5110,7 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
       requireThat(readOnly.has(command) || personaOperations.has(command) || departmentPreview(command,args) || staff?.preview(args) || command === 'create-company' || values.confirm,
         syncRecord(command) ? SYNC_RECORD_CONFIRM : 'Preview the change and get human approval before passing --confirm');
       refuseSync(command, values);
+      connectFolders(command, values);
       const direct = savesInEarly(command, args, values);
       requireThat(direct || earlyAccess === undefined || (values.workspace && keptInEarly(openWorkspace(values.workspace).company)), 'earlyAccess is only for a change to a company kept in Early');
       const result = direct ? saveInEarly(command, args, values, earlyAccess)

@@ -664,8 +664,17 @@ is below the team's drive, the same for everyone (`Files/Marketing`, `onedrive`)
 company's own shared folders are in `company.json` as `outcomeStorage` (`[{id, path, drive, default}]`),
 exactly as Early listed them. Nothing here holds a path on someone's computer. When Early stops
 returning these fields, what is known here stays; a list it does return replaces it, also an empty one.
-The rules for a path are in `bin/shared-path.mjs`, and Early checks the same ones. Nothing uses these
-paths yet.
+The rules for a path are in `bin/shared-path.mjs`, and Early checks the same ones. On
+each computer, `sharedDrives[companyId]` in the user's config lists where their drives start
+(`[{drive, root}]`), and `outcomeStorage[companyId][storageId]` is the connected folder, or `null` when
+the user disconnected it. A place whose drive is listed is connected without a question once its ID
+file is found there.
+
+**The company's own folder** has one ID file, `early-teams/<ID>/storage.json` with `{companyId, storageId}`
+(Early's company ID). Versions are in `early-teams/<ID>/company-outcomes/<department>/<category>/<output>/revisions/`
+and approved outcomes in `early-teams/<ID>/Outcomes/`, as for a department's folder. New outcomes go to the
+department's shared default, then the company's, then where they went before. Working files never go to the
+company's folder.
 
 In the separate folder, `<companyId>` is the company's ID in Early when the company was opened from
 Early (its own ID differs on each computer), and otherwise the company's own ID. A folder made by an

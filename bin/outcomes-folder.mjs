@@ -7,7 +7,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {keptInEarly} from './backend.mjs';
 import {digest,json,key,requireThat,staging,store} from './store.mjs';
-import {configFile,OLDER_FOLDER,outcomeStorageSettings,outputContentStore} from './outcome-storage.mjs';
+import {configFile,OLDER_FOLDER,outputContentStore,storagePlace} from './outcome-storage.mjs';
 import {forgetPlacement,placedByApprover,rememberPlacement,toPlace} from './placements.mjs';
 import {isWorkingOutput} from './output-kind.mjs';
 
@@ -90,7 +90,7 @@ export function outcomesTarget(data,entry,companyId) {
   const fn=entry.dir[1];
   if(!entry.record.storageId) return {target:data,companyId,base:['Outcomes',fn],label:'Company workspace',relative:['Outcomes',fn]};
   let label='Department storage';
-  try {label=outcomeStorageSettings(data,fn).locations.find(v=>v.id===entry.record.storageId)?.label || label;} catch {}
+  try {label=storagePlace(data,data.load(['company.json']),fn,entry.record.storageId)?.label || label;} catch {}
   // Reuses the storage identity check; throws OUTCOME_STORAGE_UNAVAILABLE when it is not connected here.
   const {root,scope,older}=outputContentStore(data,entry);
   return {older,target:store(root),companyId:scope,base:['early-teams',key(scope),'Outcomes',fn],label,relative:['Outcomes',fn]};
@@ -412,7 +412,7 @@ export function resultFiles(data,entry,companyId,revision) {
 }
 
 function storageLabel(data,entry) {
-  try {return outcomeStorageSettings(data,entry.dir[1]).locations.find(v=>v.id===entry.record.storageId)?.label || 'department storage';}
+  try {return storagePlace(data,data.load(['company.json']),entry.dir[1],entry.record.storageId)?.label || 'department storage';}
   catch {return 'department storage';}
 }
 

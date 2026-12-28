@@ -154,6 +154,9 @@ this company's", the person who connected it first needs to update TeamEarly and
 company; never edit an ID file to get past this. When it belongs to the company as it was before it
 moved to Early as a new one, offer to choose a new outcomes folder for the department.
 
+In a company kept in Early, teammates connect a department's folder as
+[The team's shared outcomes folder](shared-outcomes.md) says; the last row above does the same for one folder.
+
 In a company opened from Early, only the computer where an outcome was approved adds it to
 `Outcomes/` in a shared folder, so that two computers never write the same files. When it is missing
 there, refresh the dashboard on that computer. If that doesn't add it, or isn't possible, approve

@@ -7,6 +7,8 @@ import { below, joinShared } from './shared-path.mjs';
 
 /** What people call each drive, by the name Early keeps. */
 export const DRIVE_NAMES = { 'google-drive': 'Google Drive', onedrive: 'OneDrive', dropbox: 'Dropbox', icloud: 'iCloud Drive', other: 'the shared drive' };
+/** A drive that this version doesn't know is still one to ask about. */
+export const driveName = drive => Object.hasOwn(DRIVE_NAMES, drive) ? DRIVE_NAMES[drive] : DRIVE_NAMES.other;
 const MOST_FOLDERS = 50;
 
 const isFolder = folder => { try { return fs.statSync(folder).isDirectory(); } catch { return false; } };
@@ -66,6 +68,13 @@ function follow(folder, names) {
     const stored = folders(at).find(item => item.normalize('NFC') === name);
     return stored && path.join(at, stored);
   }, folder);
+}
+
+/** The folder exactly at a shared path in this drive, or undefined. */
+export function sharedAt(root, shared) {
+  joinShared(root, shared); // refuses a path that would leave the drive
+  const folder = isFolder(root) ? follow(root, shared.split('/')) : undefined;
+  return folder && isFolder(folder) ? folder : undefined;
 }
 
 /**

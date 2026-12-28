@@ -1,0 +1,59 @@
+# The team's shared outcomes folder
+
+A team can keep its outcomes in one folder of a drive that everyone syncs, such as Google Drive. Early
+knows where the folder is in the drive; each person says once where that drive is on their computer.
+Nothing in this file is sent to Early, so it needs no `earlyAccess`. Working files never go to the company's folder; a department's
+own folder also keeps the working files of the person who chose it.
+
+**Words.** Say "the outcomes folder" and the drive's name. Never mention an ID file, a storage, a binding or an operation.
+
+## When to check
+
+- **A company was just opened on this computer:** `outcomes-folder` with `{"action":"check"}`, before you say that the company is ready.
+- **Before `start-task`:** the same with `contributorIds`, the AI employees in the plan. One question covers every department in the same drive.
+- **After `start-task` and `resume-task`:** `outcomeFolders` in the result lists what still needs an answer. Don't repeat a question that was skipped in this conversation.
+
+Ask only about a folder that isn't `connected`. When nothing is returned, say nothing about folders.
+
+| `state` | What to do |
+| --- | --- |
+| `needs-folder` with a `path` | Ask "Outcomes for <company or department> are in <driveName>, in "<path>". Where is your <driveName> on this computer?" Offer each `suggestions` root as a choice, another folder, and "Skip" |
+| `needs-folder` without a `path` | Ask "Outcomes for <department> are in a shared folder called <name>. Where is that folder on this computer?" with "Skip" |
+| `folder-missing` | Say "I can't find "<path>". Check that <driveName> is running, or ask <owner> for access." (without a `path`, the folder's name). Offer to pick the folder, and "Skip" |
+| `disconnected` | The user turned it off here. Don't ask before a task. Offer to connect it only when an outcome has to be saved or opened |
+
+"Skip" is always a choice, and the task goes on without the folder.
+
+## Connect it
+
+The user's answer is the approval. Run `outcomes-folder` with `--confirm` and
+`{"action":"connect","storageId":"<from the check>","driveRoot":"<where their drive starts>"}`, or with `folder` instead of
+`driveRoot` when they picked the shared folder itself. It checks that the folder is the right one, and changes only this computer.
+
+- **`connected`:** say so in one line, with the names in `alsoConnected`, and go on. With `readOnly`, add that they can open outcomes there but not save any, and need permission to edit the folder.
+- **`found-elsewhere`:** nothing changed yet. It can be the same folder under another path, or an old copy. Show `folder` and ask "Is this the folder your team uses?" After a yes, connect it as `folder`.
+- **"I can't find …":** the folder can have another path for this person. Ask them to pick the folder itself, and pass it as `folder`.
+- **"There is no folder at …":** check the path with the user.
+- **"This folder isn't …":** it is another folder. Ask for the one that was chosen for the team, not one above or inside it, and whether the drive has finished syncing. Never create or edit a file there to get past this.
+
+To stop using it on this computer, when the user asks: `{"action":"disconnect","storageId":"…"}` with `--confirm`. Files that are there stay there.
+
+## Save an outcome
+
+Before the first draft is saved, ask again when the folder was skipped. `save-output` chooses the place itself: the department's shared folder, then the company's.
+
+**"Nothing was saved: … isn't connected on this computer."** Nothing reached Early or any folder. Ask once, with these choices: connect the folder, or keep this outcome on this
+computer. After the first, connect it and run the same command again. After the second, run it again with `keepHere: true`; say that teammates will see its record but can't open its
+files, and that its later versions stay on this computer too. Never choose `keepHere` for the user.
+
+**"Nothing was saved: … takes no files from this computer."** The user can only read the folder. Say so, and that <owner> can give them permission to edit it; or, for a new outcome, keep it on this computer as above.
+
+**An approval or another command says that the folder isn't connected on this computer, or takes no files from it:** nothing changed. Connect it, or get permission to edit it, then run the same command again. A teammate who can edit the folder can approve instead.
+
+**The same from `update-outcome`, or for a new version:** connect the folder first, then preview again. That version can't be kept elsewhere, because it belongs with the earlier ones.
+
+Everyone who has access to the folder can see drafts in it. Say so once, when a user connects it.
+
+## Open a teammate's outcome
+
+When its folder isn't connected, offer to connect it. When `fileProblems` names a file, say its `message` as it is. A file that hasn't arrived may still be syncing: never say that it was deleted.

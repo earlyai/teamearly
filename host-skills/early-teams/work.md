@@ -16,6 +16,8 @@ carrying out the plan, including work through an external connector, API or CLI.
 approval; do not ask again just to record the task. If the task cannot be created or resumed,
 report the failure and pause execution. Planning and the read-only checks needed to prepare the
 plan remain allowed. On a failed or uncertain save, re-read before retrying.
+With `active.savesInEarly`, first check the team's outcomes folder as [The team's shared outcomes folder](shared-outcomes.md)
+says, also when `outcomeFolders` is returned or a save says that a folder isn't connected.
 Never do the work first and backfill an invented approval. Record the result
 on the producing step (output revision or stable result reference).
 
