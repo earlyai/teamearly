@@ -20,7 +20,8 @@ the roster and each other. Show concise responsibilities; full instructions are
 available on request. Never claim a custom role comes from the Talent pool.
 
 Show the department (including creation when needed), head and any requested employee,
-with names, roles, reporting lines and included workflows. Ask **“Approve this setup?”**
+with names, roles, reporting lines and included workflows. For a new department, also show its default folder, as
+[Manage departments](department.md) says for `outcomesFolder`. Ask **“Approve this setup?”**
 For a combined hire with an AI head, mention that a human head can later be paired
 with the named AI head as their AI counterpart. Present only the setup approval.
 Honor leadership changes only when requested. For standalone department onboarding
@@ -61,8 +62,9 @@ and context onboarding below; those remain available for department onboarding.
 
 ## Choose outcome storage
 
-Once the department exists, offer company storage or an existing separate folder for its
-outcomes, independently of knowledge storage. Follow [Outcome storage](department.md#outcome-storage)
+When the user already saw the department's default folder in its approval, or the department came with a new company, don't
+ask about this. Otherwise say once where its outcomes go by default, and offer an existing separate folder instead,
+independently of knowledge storage. Follow [Outcome storage](department.md#outcome-storage)
 for preview, approval and per-user binding. Keep the default if the user skips this step.
 This can also be configured later. Never move existing outputs during onboarding.
 

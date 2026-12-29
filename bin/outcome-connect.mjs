@@ -1,6 +1,6 @@
 // Connecting the team's shared outcomes folders on this computer, and where a new outcome is saved. Early keeps where a
 // folder is below the drive; where that drive is on this computer stays in the user's own config.json and is never sent.
-import fs from 'node:fs';
+import { disk as fs } from './memory.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {withCompanyConfigLock} from './company-registry.mjs';

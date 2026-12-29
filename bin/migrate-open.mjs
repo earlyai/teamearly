@@ -3,7 +3,7 @@
 // company. It keeps the company's ID, so what this computer remembers about the company still fits.
 import { createdInEarly } from './backend.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
-import fs from 'node:fs';
+import { disk as fs } from './memory.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { assistantSettings } from './assistant-setup.mjs';
@@ -57,10 +57,10 @@ export async function downloadAll(post, field, wanted) {
   return all;
 }
 
-/** Everything Early has of the company: its lists, and the text of every record they name. */
-async function downloadCompany(post) {
+/** Everything Early has of the company: its lists, and the text of every record they name, or only of those that `wanted(row)` asks for. */
+export async function downloadCompany(post, wanted = () => true) {
   const lists = await downloadLists(post, LISTS);
-  const keys = kind => lists.get('manifest').filter(row => row.kind === kind).map(row => row.key);
+  const keys = kind => lists.get('manifest').filter(row => row.kind === kind && wanted(row)).map(row => row.key);
   const documents = withoutRemoved(lists).map(({ employee, kind, key }) => ({ employee, kind, key: key ?? '' }));
   const texts = {};
   for (const [field, wanted] of Object.entries({ documents, tasks: keys('task'), outputs: keys('output'), departmentBriefs: keys('department-brief'),
@@ -223,7 +223,7 @@ function register({ config, company, from, to }) {
 }
 
 /** What Early keeps of the company itself, as its folder has it. */
-const companyFields = (early, companyId) => ({ name: early.name, earlyCompanyId: companyId, openedFromEarly: true, ...(Array.isArray(early.outcomeStorage) ? { outcomeStorage: early.outcomeStorage } : {}),
+export const companyFields = (early, companyId) => ({ name: early.name, earlyCompanyId: companyId, openedFromEarly: true, ...(Array.isArray(early.outcomeStorage) ? { outcomeStorage: early.outcomeStorage } : {}),
   ...Object.fromEntries(['timeZone', 'timeZoneSetAt', 'renamedAt'].filter(field => early[field]).map(field => [field, early[field]])) });
 
 /** Builds the company in `staging` from what Early sent, and returns what is not the same there. `then(org)` runs before that is checked. */

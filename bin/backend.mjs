@@ -26,6 +26,9 @@ export function storageFor(env = process.env) {
  */
 export const worksDirectly = (env = process.env) => env.EARLY_TEAMS_DIRECT === '1';
 
+/** What a command holds in memory instead of using the working copy: 1 for all of the company, or its parts as JSON. For tests only. */
+export const heldInMemory = (env = process.env) => !env.EARLY_TEAMS_IN_MEMORY ? undefined : env.EARLY_TEAMS_IN_MEMORY === '1' ? {} : { wanted: JSON.parse(env.EARLY_TEAMS_IN_MEMORY) };
+
 /**
  * Whether Early holds the records of this company, and the folder is only this computer's copy of them. A company
  * created in Early always does (`savesDirectly`, on every computer that opens it); one that was moved, with the switch.

@@ -688,7 +688,19 @@ One that a department's head says isn't in a shared drive keeps it only when it 
 
 **The company's own folder** has one ID file, `early-teams/<ID>/storage.json` with `{companyId, storageId}`
 (Early's company ID). Versions are in `early-teams/<ID>/company-outcomes/<department>/<category>/<output>/revisions/`
-and approved outcomes in `early-teams/<ID>/Outcomes/`, as for a department's folder. New outcomes go to the
+and approved outcomes in `<Department>/<group>/<Name>/`, directly in the company folder, where people look for them.
+The department's folder has its name as people see it, made safe for macOS and Windows (`early-teams` itself is never one).
+A folder with that name that is there already is used, and people's own files in it are never overwritten, renamed or
+deleted. A file or link with that name, or another TeamEarly outcome in the same place, puts the outcome in
+`<Department> (<key>)/`. Each outcome is found by its own `outcome.json` in any folder directly in the company folder, so
+it still opens after the department, or its folder, is renamed: its next versions stay in that folder, and new outcomes
+go to the folder with the new name. TeamEarly up to 0.3.77 placed them in `early-teams/<ID>/Outcomes/<department>/`. Those
+stay there and still open, and only their next version goes to the department's folder. Where both have a version, the
+newest opens. On a computer with 0.3.77 or older, an outcome placed in a department's folder isn't found: the dashboard
+says it isn't placed yet, and its text and files still open from its saved version. A folder that is another company's
+company folder is refused when it is chosen.
+
+New outcomes go to the
 department's shared default, then the company's, then where they went before. Working files never go to the
 company's folder.
 
@@ -726,7 +738,8 @@ Separate folder/
 
 **Outcomes folder.** Approving a revision makes it the outcome. Its files are placed in
 `Outcomes/<department>/<group>/<Name>/` in the outcome's storage: the company workspace, or
-`early-teams/<companyId>/Outcomes/...` in a department storage folder. `output.json` keeps where:
+`early-teams/<companyId>/Outcomes/...` in a department storage folder. The company folder has
+`<Department>/<group>/<Name>/` instead (see above). `output.json` keeps where:
 `location: {group, name}`, synced to Early with the record (no root or path). A new deliverable
 takes its group from the request or the category and its name from the request (1 to 3 words
 summing it up, proposed by the agent) or else the title's first 3 words ( PascalCase, English letters and digits, a hyphen only before a date or number). An

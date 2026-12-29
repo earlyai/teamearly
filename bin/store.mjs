@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hostname, tmpdir } from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
+import { disk, inMemory, keepInMemory, listInMemory, removeInMemory, statInMemory, writeInMemory } from './memory.mjs';
 
 export function requireThat(condition, message) {
   if (!condition) throw new Error(message);
@@ -22,6 +23,7 @@ export function text(value, label) {
 }
 
 function stat(file) {
+  if (inMemory(file)) return statInMemory(file);
   try { return fs.lstatSync(file); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
 }
@@ -80,19 +82,19 @@ export function heldIn(dir) {
   return [...found];
 }
 
-const onDisk = file => stat(file)?.isFile() ? digest(fs.readFileSync(file)) : null;
+const onDisk = file => stat(file)?.isFile() ? digest(disk.readFileSync(file)) : null;
 
 /** Writes what stage() held back in the workspace. Returns false, with nothing written, when one of the files changed since. */
 export function writeStaged(all) {
   const writes = all.filter(({ guard }) => !guard);
   if (writes.some(({ file, before }) => onDisk(file) !== before)) return false;
-  writes.forEach(put);
+  keepInMemory(() => writes.forEach(put));
   return true;
 }
 
 /** Writes only those whose file is still as it was: after a refresh, what Early does not keep, such as an outcome's files. */
 export function writeUntouched(writes) {
-  for (const write of writes) if (!write.guard && onDisk(write.file) === write.before) put(write);
+  keepInMemory(() => { for (const write of writes) if (!write.guard && onDisk(write.file) === write.before) put(write); });
 }
 
 /**
@@ -125,7 +127,7 @@ export function writeGuarded(writes, refused = () => undefined) {
  */
 export function writeAll(writes) {
   if (writes.some(({ file, before }) => onDisk(file) !== before)) return false;
-  const old = writes.map(({ file, before }) => before === null ? null : fs.readFileSync(file));
+  const old = writes.map(({ file, before }) => before === null ? null : disk.readFileSync(file));
   try {
     requireThat(!writeGuarded(writes).length, 'The shared folder can\'t be reached, so nothing was saved; try again when it is back');
     return writeStaged(writes);
@@ -139,6 +141,7 @@ export function writeAll(writes) {
 }
 
 function put({ file, content }) {
+  if (inMemory(file)) { if (content === null) removeInMemory(file); else writeInMemory(file, content); return; }
   if (content === null) { ignoreFsErrors(() => fs.unlinkSync(file), ['ENOENT']); return; }
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   replaceFile(file, content);
@@ -312,6 +315,7 @@ export function replaceFile(file, value) {
   const info = stat(file);
   requireThat(!info || info.isFile(), 'Expected a regular file: ' + file);
   if (staged) { staged.set(file, value); return; }
+  if (inMemory(file)) { writeInMemory(file, value); return; }
   const staging = path.join(path.dirname(file), '.newco-' + randomUUID());
   try {
     fs.writeFileSync(staging, value, { flag: 'wx', mode: 0o600 });
@@ -368,17 +372,27 @@ export function parseRecord(source, parts) {
   catch (error) { throw new SyntaxError(parts.join('/') + ' could not be read: ' + error.message); }
 }
 
-export function store(root) {
-  root = fs.realpathSync(absolute(root));
-  checkNotProduct(root);
+/** A folder's name as people write it, which is never a way out of the folder it is in. */
+function anyName(part) {
+  requireThat(typeof part === 'string' && part && !['.', '..'].includes(part) && !/[\\/\0]/.test(part), 'Invalid folder name');
+  return part;
+}
+
+/** With `places`, the folders directly in `root` may have any name, as the departments' in a company folder that people browse. */
+export function store(root, { places = false } = {}) {
+  root = absolute(root);
+  if (!inMemory(root)) {
+    root = fs.realpathSync(root);
+    if (!inMemory(root)) checkNotProduct(root);
+  }
   requireThat(stat(root)?.isDirectory(), 'Workspace must be a directory');
 
   function at(parts, makeParents = false) {
     let dir = root;
-    for (const part of parts.slice(0, -1)) {
-      dir = path.join(dir, key(part));
+    for (const [depth, part] of parts.slice(0, -1).entries()) {
+      dir = path.join(dir, places && depth === 0 ? anyName(part) : key(part));
       let info = stat(dir);
-      if (!info && makeParents && !staged) {
+      if (!info && makeParents && !staged && !inMemory(root)) {
         fs.mkdirSync(dir, { mode: 0o700 });
         info = stat(dir);
       }
@@ -399,13 +413,16 @@ export function store(root) {
     const info = held === null ? undefined : stat(file);
     if (!info && optional) return undefined;
     requireThat(info?.isFile(), 'Missing or unsafe workspace file: ' + parts.join('/'));
-    return fs.readFileSync(file, encoding);
+    return disk.readFileSync(file, encoding);
   }
 
-  /** The names of the files, or of the folders, directly in this folder, with the changes held in memory. */
-  function names(parts, folders) {
+  /**
+   * The names of the files, or of the folders, directly in this folder, with the changes held in memory. `wanted` is the
+   * only record they are listed for, by its ID: a company held in memory may have been loaded for that one alone.
+   */
+  function names(parts, folders, wanted) {
     const dir = path.dirname(at([...parts, 'placeholder']));
-    const found = new Set(!stat(dir) ? [] : fs.readdirSync(dir, { withFileTypes: true })
+    const found = new Set((inMemory(dir) ? listInMemory(dir, wanted) : !stat(dir) ? [] : fs.readdirSync(dir, { withFileTypes: true }))
       .filter(entry => folders ? entry.isDirectory() : entry.isFile()).map(entry => entry.name));
     for (const [name, kind] of heldIn(dir)) {
       if (kind === (folders ? 'folder' : 'file')) found.add(name); else if (kind === null && !folders) found.delete(name);
@@ -426,11 +443,14 @@ export function store(root) {
     return file;
   }
 
+  // A company held in memory is this process's own; Early decides between two that change the same record.
+  const locked = (parts, callback, graceMs) => inMemory(root) ? callback() : withWorkspaceLock(lockAt(parts), callback, graceMs);
+
   return {
     root, read,
     // Dashboard and meeting locks were bare folders in older builds; see LEGACY_LOCK_GRACE_MS.
-    withLock: (parts, callback) => withWorkspaceLock(lockAt(parts), callback, LEGACY_LOCK_GRACE_MS),
-    withRecoverableLock: (parts, callback) => withWorkspaceLock(lockAt(parts), callback),
+    withLock: (parts, callback) => locked(parts, callback, LEGACY_LOCK_GRACE_MS),
+    withRecoverableLock: (parts, callback) => locked(parts, callback),
     isFile: parts => staged?.has(at(parts)) ? staged.get(at(parts)) !== null : stat(at(parts))?.isFile() === true,
     load: (parts) => parseRecord(read(parts), parts),
     write: (parts, value) => replaceFile(at(parts, true), value),
@@ -439,6 +459,11 @@ export function store(root) {
         const file = at(parts);
         requireThat(staged.has(file) ? staged.get(file) === null : !stat(file), 'Workspace file already exists: ' + parts.join('/'));
         staged.set(file, value);
+        return;
+      }
+      if (inMemory(root)) {
+        requireThat(!stat(at(parts)), 'Workspace file already exists: ' + parts.join('/'));
+        writeInMemory(at(parts), value);
         return;
       }
       fs.writeFileSync(at(parts, true), value, { flag: 'wx', mode: 0o600 });
@@ -453,6 +478,11 @@ export function store(root) {
           for (const [relative, value] of files) staged.set(at([...parts, ...relative]), value);
           publish();
         } catch (error) { staged = held; throw error; }
+        return;
+      }
+      if (inMemory(root)) {
+        for (const [relative, value] of files) writeInMemory(at([...parts, ...relative]), value);
+        publish();
         return;
       }
       const staging = fs.mkdtempSync(path.join(path.dirname(destination), '.newco-staffing-'));
@@ -483,10 +513,11 @@ export function store(root) {
       if (!info) return;
       requireThat(info.isFile(), 'Expected a workspace file: ' + parts.join('/'));
       if (staged) { staged.set(file, null); return; }
+      if (inMemory(file)) { removeInMemory(file); return; }
       fs.unlinkSync(file);
     },
     markdownIds: parts => fileIds(parts,'.md'),
     jsonIds: parts => fileIds(parts,'.json'),
-    dirs: parts => names(parts, true).filter(name => /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(name)).sort()
+    dirs: (parts, wanted) => names(parts, true, wanted).filter(name => (places && !parts.length) || /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(name)).sort()
   };
 }

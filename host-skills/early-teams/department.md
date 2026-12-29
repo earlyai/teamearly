@@ -23,7 +23,9 @@ Invoke the bundled utility as `department` with the selected action in JSON via
 `--data -`. For create or update, run the action without a review token and show the
 exact before and after. Save the identical payload with the returned `reviewToken`,
 the company ID and `--confirm` after explicit approval. Creation also requires the
-actual human `approverId`. If the key already exists,
+actual human `approverId`. When a creation's preview has `outcomesFolder`, show it as one line, "Folder: <place>": the same yes
+covers it, so never ask about it separately. When they want another folder, save the department first, then follow
+[Outcome storage](#outcome-storage) for the folder they named. If the key already exists,
 show the existing department. A display name change preserves the key, teams,
 dashboard link, and brief.
 When `--backend` returns `storage: "backend"`, also save the department's name and purpose there
@@ -124,8 +126,9 @@ and session loading.
 
 ## Outcome storage
 
-Offer this choice during onboarding after the department exists, and whenever the user asks
-later: keep outcomes in the company workspace (default), or use an existing separate folder.
+A department needs no choice here. By default, its approved outcomes go to a folder with its name in the company folder,
+and in a company without a company folder they stay in the company workspace. Change it to an existing separate folder
+when the user asks, or during onboarding as [Choose outcome storage](department-onboarding.md#choose-outcome-storage) says.
 This is independent of knowledge storage. Do not migrate existing outcomes. Use the
 `department` command with `action:"outcome-storage"`:
 
@@ -162,7 +165,7 @@ Teammates connect a department's folder as
 [The team's shared outcomes folder](shared-outcomes.md) says; the last row above does the same for one folder.
 
 In a company opened from Early, only the computer where an outcome was approved adds it to
-`Outcomes/` in a shared folder, so that two computers never write the same files. When it is missing
+`Outcomes/` in a department's shared folder, or to the department's folder in the company folder, so that two computers never write the same files. When it is missing
 there, refresh the dashboard on that computer. If that doesn't add it, or isn't possible, approve
 the approved version again on a connected computer, after the user asks for it. An outcome approved
 before this rule, and not added by then, always needs that.

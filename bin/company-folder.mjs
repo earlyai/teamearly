@@ -1,11 +1,13 @@
 // Choosing the folder where a whole team keeps its outcomes: the company's here, a department's in outcome-storage.mjs.
 // Early gets only the shared path and the drive's name; where the folder is on this computer goes to the user's config.json.
+import { disk as fs } from './memory.mjs';
 import {connectChosen,isApart} from './outcome-connect.mjs';
 import {companyFolderId,departmentsWith,folderIdProblem,isUnseenMove,nameCompanyFolder,nameDepartmentFolder} from './outcome-storage.mjs';
-import {driveName,takesFiles,teamFolder} from './shared-drives.mjs';
+import {driveName,placeName,takesFiles,teamFolder,usedByAnother} from './shared-drives.mjs';
 import {digest,id,json,requireThat} from './store.mjs';
 
 const CLOSED='The shared folder can\'t be changed right now. Outcomes are still saved where they were. Nothing was changed.';
+const TAKEN='Another company already keeps its outcomes in this folder. Choose another one, so that their departments don\'t mix. ';
 /** What the user hears for a code that Early refuses a list of places with. */
 export const REFUSED_PLACE={owner_or_admin_required:'Only the company\'s owner or a team admin can change this folder. Nothing was changed.',
   location_in_other_list:'This folder is already used for other outcomes of this company. Choose another one. Nothing was changed.',
@@ -31,6 +33,8 @@ export function chooseCompanyFolder(data,company,args,{available}) {
     requireThat(isApart(data,folder.root),'Outcome storage must be outside the company folder and its ancestors');
     requireThat(takesFiles(folder.root),'This folder takes no files from this computer. Choose one that you can edit. Nothing was changed');
     storageId=companyFolderId(folder.root,company);
+    // A folder that is this company's already stays its own.
+    requireThat(storageId || !usedByAnother(folder.root,[company.earlyCompanyId]),TAKEN+'Nothing was changed');
     const problem=folderIdProblem(list,folder,storageId);
     requireThat(!problem,problem);
     requireThat(!storageId || !departmentsWith(data,storageId).length,REFUSED_PLACE.location_in_other_list);
@@ -52,13 +56,24 @@ export function chooseCompanyFolder(data,company,args,{available}) {
   return {status:'saved',storageId,before:shown(before),after:shown(after),onThisComputer,notes};
 }
 
-/** What a new company's folder will be, before there is a company: {path, drive, …} as its preview shows it, or needs-drive-root. */
-export function folderForNewCompany(args) {
-  requireThat(args && typeof args==='object' && !Array.isArray(args) && Object.keys(args).every(field=>['root','driveRoot'].includes(field)),'outcomesFolder takes root and driveRoot');
+/** What a new company's folder will be, before there is a company: {path, place, drive, …} as its preview shows it, or needs-drive-root. `isNew` is one that will be made. `own` are the IDs in Early that this company can have already, after a creation that stopped. */
+export function folderForNewCompany(args,own=[]) {
+  requireThat(args && typeof args==='object' && !Array.isArray(args) && Object.keys(args).every(field=>['root','driveRoot','create'].includes(field)) && [undefined,true,false].includes(args.create),
+    'outcomesFolder takes root, driveRoot and create, or is false for only on this computer');
   const folder=teamFolder(args);
   if(folder.status) return folder;
   requireThat(takesFiles(folder.root),'This folder takes no files from this computer. Choose one that you can edit. Nothing was created');
-  return {...shown(folder),onThisComputer:{root:folder.root,driveRoot:folder.driveRoot},notes:['whole-team','drafts-visible',...(folder.personal ? ['personal-area'] : [])]};
+  requireThat(!usedByAnother(folder.root,own),TAKEN+'Nothing was created');
+  return {...shown(folder),place:placeName(folder.drive,folder.driveRoot,folder.path),...(folder.isNew ? {isNew:true} : {}),onThisComputer:{root:folder.root,driveRoot:folder.driveRoot},
+    notes:['whole-team','drafts-visible',...(folder.personal ? ['personal-area'] : []),
+      // A folder in Dropbox looks the same here whether it is shared or not.
+      ...(folder.drive==='dropbox' ? ['check-shared'] : [])]};
+}
+/** Makes the folder that was approved with a new company, only where its drive still is. */
+export function makeFolder({root,driveRoot}) {
+  const folder=teamFolder({root,driveRoot,create:true});
+  requireThat(!folder.status,'Where this drive starts isn\'t known now');
+  fs.mkdirSync(folder.root,{recursive:true});
 }
 
 const isChoice=(command,result)=>['company-outcomes-folder','department-outcome-storage'].includes(command) && result?.status==='saved' && result.onThisComputer;

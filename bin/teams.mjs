@@ -7,7 +7,8 @@ import {fileMessage,heldRefusal,fileState,nameFolders,revisionFileAccess,configu
 import { authorshipOf, isoTime, stampChangedRecords, stampRecord, nextRecordMetadata } from './record-metadata.mjs';
 import { choiceTime, outcomeListing, recordVisible, updateTaskListings, VISIBILITY_FILE, visibilityFile, withCarriedVisibility, withListing } from './outcome-visibility.mjs';
 import { meetingOperation, meetingReporting, readMeetings, meetingSnapshot, repairMeeting, readMeetingWorkflow } from './meetings.mjs';
-import fs from 'node:fs';
+import { disk as fs, letGo, requireLoaded } from './memory.mjs';
+import { companyInMemory, requirePlace } from './load-company.mjs';
 import { assistantProfile, assistantPlaybooks, unknownWorkflowMessage } from './personal-assistant.mjs';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
@@ -21,10 +22,10 @@ import { readTaskContext } from './task-context.mjs';
 import { departmentBriefStatus, onboard } from './onboarding.mjs';
 import { departmentTopicRequired } from './department-topics.mjs';
 import { configureDepartmentStorage, departmentKnowledgeStorage, departmentStorage, knowledgeBriefStatus, recordDepartmentCatalog, requireDepartmentHead } from './department-knowledge.mjs';
-import { departmentBriefPath, departments, leadershipSeat, withHierarchy, migrateOrganization, organizationPaths, refreshTeamReadmes } from './organization.mjs';
+import { departmentBriefPath, departments, departmentTeamId, leadershipSeat, withHierarchy, migrateOrganization, organizationPaths, refreshTeamReadmes } from './organization.mjs';
 import { absolute, blockedFolder, digest, id, json, key, newFolder, readConfig, replaceFile, requireThat, saveCount, stage, staging, store, text, writeAll } from './store.mjs';
 import { aiNameClash, aiNameKey, configurePersona, currentPersona, companyWorkflows, dashboardWorkflowIds, leftoverOnboardingIds, onboardingStarter, pendingWorkflowRecords, PersonaConfigError, personaBaseline, personaRepository, personaView, showsNewHire, showsOnboard, leaderOpening, workflowIndex, workflowSummary } from './persona-config.mjs';
-import { backendConnection, createdInEarly, keptInEarly, seenOnWeb } from './backend.mjs';
+import { backendConnection, createdInEarly, heldInMemory, keptInEarly, seenOnWeb } from './backend.mjs';
 import { createCall, finishInEarly } from './create-in-early.mjs';
 import { NEW_ID, OLD_ID, pluginId } from './plugin-id.mjs';
 import { forgetSignIn, recordSignIn, requireSignIn } from './sign-in-gate.mjs';
@@ -50,11 +51,11 @@ import { checkReviewed, checkUpdatable, outcomeUpdatePreview, updatedSummary, up
 import { findTaskArgs, findTasks } from './find-task.mjs';
 import { backfillOutcome, withBackfilledOutcome } from './outcome-backfill.mjs';
 import { connectKnown, destination, foldersToConnect, outcomesFolder, requireEditable,requireFolder } from './outcome-connect.mjs';
-import { chooseCompanyFolder, folderSaved, prepareFolder, REFUSED_PLACE } from './company-folder.mjs';
-import { newOutcomeLocation, outcomeLocationPreview, outcomePlacement, placeLater, placeOutcomes, resultFiles, withoutPaths } from './outcomes-folder.mjs';
+import { chooseCompanyFolder, folderSaved, makeFolder, prepareFolder, REFUSED_PLACE } from './company-folder.mjs';
+import { defaultFolder, newOutcomeLocation, outcomeLocationPreview, outcomePlacement, placeLater, placeOutcomes, resultFiles, withoutPaths } from './outcomes-folder.mjs';
 
 const operations = {
-  company: '{action:list|add|join|use|open, selector? (company ID or unique name), path? (absolute), name?, ownerName?, timeZone?, makeDefault?, replacePath?, reviewToken? (add: from its preview)} manage local companies; list gives the earlyCompanyId of each company (null when not linked). add/join/use preview first, save with --confirm. use affects new sessions only; open returns a dashboard URL or personal launcher. When --backend gives startsInEarly: true, add takes no path and creates the company in Early. With --confirm it also takes account (the signed-in email from whoami; required with companyId), oneMore? (true: one more company, for an Early admin), replacesCompanyId?, companyId? (the id of the company once Early has it) and token? (never shown; pass the data with --data -), and returns {status: needs-early or needs-access, call}: make that call and run the same command again with its id as companyId, or its token. Safe to run again after an interruption. saved returns {company, workspace, owner, call (link_person, made next), webUrl}. There, only local: true (the user asked for a company kept only on this computer) or existing (the id of a company the team already has in Early, which get_company returns without migratedAt; the new company here is linked to it) adds one in a folder, with path',
+  company: '{action:list|add|join|use|open, selector? (company ID or unique name), path? (absolute), name?, ownerName?, timeZone?, makeDefault?, replacePath?, reviewToken? (add: from its preview)} manage local companies; list gives the earlyCompanyId of each company (null when not linked). add/join/use preview first, save with --confirm. use affects new sessions only; open returns a dashboard URL or personal launcher. When --backend gives startsInEarly: true, add takes no path and creates the company in Early. With --confirm it also takes account (the signed-in email from whoami; required with companyId), oneMore? (true: one more company, for an Early admin), replacesCompanyId?, companyId? (the id of the company once Early has it) and token? (never shown; pass the data with --data -), and returns {status: needs-early or needs-access, call}: make that call and run the same command again with its id as companyId, or its token. Safe to run again after an interruption. saved returns {company, workspace, owner, call (link_person, made next), webUrl}. There, only local: true (the user asked for a company kept only on this computer) or existing (the id of a company the team already has in Early, which get_company returns without migratedAt; the new company here is linked to it) adds one in a folder, with path. A company in Early takes outcomesFolder: {root, driveRoot?, create? (true: make the folder after the approval)} for a folder that the team shares, or false for only on this computer. While it is left out, a preview has it in missing, with outcomesFolders [{place, root, create?}] to offer: ask the user',
   'repair-meeting': '{meetingId,expectedRevision,hireId,playbookId,processedDate,timezone,provenance} explicitly confirmed historical attribution, not analysis approval',
   'save-meeting': '{intent:"analysis"|"metadata", meetingId?, expectedRevision?, meeting:{sourceKey, authority, metadata?|crm?, taskId?, stepId?, contributorId?, analysis}} analysis always requires attribution, even for unchanged findings',
   'meeting-workflow': 'Read the company meeting workflow mode and categories, with createdAt, createdBy, updatedBy and changedAt (as people-sync-state lists them; null while not configured), sha256 (of JSON [mode, [[id, label, functionKey or ""], ...]]; null while not configured), early (the Early revision it last matched, or null) and unsendable (why Early would refuse them) when that applies',
@@ -1819,6 +1820,10 @@ function execute(command, args, options, locked = false) {
   };
   // A link to the Early revision a record matched is bookkeeping, not a change to the record.
   const SYNC_LINKS = ['early','earlyDocuments','earlyPending'];
+  /** What the owner is told once, when the company gets its first other person and nobody else can open its outcomes. */
+  const firstTeammate = (by = sessionHumanId(config,company.id,()=>initialOrg.humans)) => by === org.ownerId && keptInEarly(company) && Array.isArray(company.outcomeStorage) && !company.outcomeStorage.some(place=>place.default === true)
+    && initialOrg.humans.length === 1 && org.humans.length === 2
+    ? {next:'Tell the owner once, in one line, and end with it: "' + org.humans.find(human=>human.id !== org.ownerId).name + ' can\'t open your outcomes yet, because the company folder is only on this computer. To share them, choose a company folder in a drive you both share." Choosing one follows host-skills/early-teams/shared-outcomes.md.'} : {};
   const editOrg = (by = commandAuthor()) => {
     const at = now();
     withHierarchy(org);
@@ -2058,7 +2063,7 @@ function execute(command, args, options, locked = false) {
       if (change === 'new') {
         requireThat(!org.teams.some(team=>team.functionKey.toLowerCase() === functionKey.toLowerCase()),'A department here has the key '+functionKey+' in other letter case');
         requireThat(!org.teams.some(team=>team.name.toLowerCase() === name.toLowerCase()),'A team here is already named '+name);
-        const team = {id:id('team'),functionKey,name,purpose,leadId:null,recordMetadata};
+        const team = {id:departmentTeamId(functionKey),functionKey,name,purpose,leadId:null,recordMetadata};
         org.teams.push(team);
         stamped.add(team);
         leadershipSeat(org,team);
@@ -2559,7 +2564,7 @@ function execute(command, args, options, locked = false) {
       const human = {id:id('human'), name};
       org.humans.push(human);
       editOrg(by ?? human.id);
-      return {status:'saved', person:human};
+      return {status:'saved', person:human, ...firstTeammate(by)};
     }
     case 'link-owner': {
       requireThat(Object.keys(args).every(key=>key==='email'), 'Unexpected owner link field');
@@ -3250,13 +3255,14 @@ function execute(command, args, options, locked = false) {
             after:retitleHead ? headTitle : 'Head of '+after.name}} : {}),
           ...(teamChange ? {team:teamChange} : {})
         };
-      const reviewToken = digest(json([company.id,command,before,after,setup,...(importing ? [earlyRevision] : [])]));
-      if (departmentPreview(command,args)) return {status:'preview',before,after,...setup,reviewToken};
+      const outcomesFolder = creating ? defaultFolder(data,company,functionKey,after.name) : undefined;
+      const reviewToken = digest(json([company.id,command,before,after,setup,...(importing ? [earlyRevision] : []),...(outcomesFolder ? [outcomesFolder] : [])]));
+      if (departmentPreview(command,args)) return {status:'preview',before,after,...setup,...(outcomesFolder ? {outcomesFolder} : {}),reviewToken};
       requireThat(args.reviewToken === reviewToken,'Department changed; preview and approve again');
       let headSeat;
       if (creating) {
         const approver = byId(org.humans,key(args.approverId,'approver ID'),'approver');
-        const team = {id:id('team'),...after,leadId:null};
+        const team = {id:departmentTeamId(functionKey),...after,leadId:null};
         org.teams.push(team);
         headSeat = leadershipSeat(org,team);
         headSeat.title = setup.headSeat.title;
@@ -3292,7 +3298,7 @@ function execute(command, args, options, locked = false) {
       // Assigning the person who already holds the seat again gives them the assistant they lack.
       const again = Boolean(human.id) && seat.humanId === human.id && !agent;
       requireThat(again || (!seat.humanId && !agent?.humanId),'Department head seat is already filled');
-      if (agent) return takeOverHeadSeat({data,company,org,repository,effectiveHire,editOrg,command,args,team,seat,agent,human});
+      if (agent) return {...takeOverHeadSeat({data,company,org,repository,effectiveHire,editOrg,command,args,team,seat,agent,human}),...firstTeammate()};
       const assistant = headAssistant(org,team,seat,human);
       requireThat(!again || assistant.kind !== 'keep',human.name + ' already heads this department');
       requireThat(assistant.kind === 'create' || args.responsibilities === undefined,
@@ -3308,7 +3314,7 @@ function execute(command, args, options, locked = false) {
         if (joined.status === 'preview') return {status:'preview',after:{functionKey,position,human:{id:human.id,name:human.name},
           assistant:{create:true,...joined.after}},reviewToken:joined.reviewToken};
         return {status:'saved',position:joined.position,human:{id:joined.human.id,name:joined.human.name},
-          hire:{id:joined.hire.id,name:joined.hire.name}};
+          hire:{id:joined.hire.id,name:joined.hire.name},...(joined.next ? {next:joined.next} : {})};
       }
       const current = assistant.hire && effectiveHire(assistant.hire);
       const after = {functionKey,position,human:{id:human.id,name:human.name},
@@ -3340,7 +3346,7 @@ function execute(command, args, options, locked = false) {
       seat.humanId = human.id;
       seat.approvedBy = approver.id;
       editOrg();
-      return {status:'saved',position:seat,human:{id:human.id,name:human.name}};
+      return {status:'saved',position:seat,human:{id:human.id,name:human.name},...firstTeammate()};
     }
     case 'department-roster': {
       const selected = args.functionKey === undefined ? undefined : key(args.functionKey,'department key');
@@ -3463,7 +3469,7 @@ function execute(command, args, options, locked = false) {
           if (!member) org.humans.push(human);
           editOrg();
           return { human, hire: rename ? { ...attached, name: rename.after } : attached, position: existing,
-            ...(rename ? { renamed: rename } : {}) };
+            ...(rename ? { renamed: rename } : {}), ...firstTeammate() };
         }
         role = args.roleId || args.customRole ? hireRole(options, args)
           : existing?.roleId ? hireRole(options, { roleId: existing.roleId })
@@ -3580,7 +3586,7 @@ function execute(command, args, options, locked = false) {
         .map(playbookId=>[playbookId,nextRecordMetadata(null,hiredAt)]));
       org.hires.push(hire);
       data.createTree([...data.peoplePath,hire.id],files,editOrg);
-      return human ? { human, hire, position } : { hire, position, leaderOpening: leader };
+      return human ? { human, hire, position, ...firstTeammate() } : { hire, position, leaderOpening: leader };
     }
     case 'preview-retirement':
     case 'retire-employee': {
@@ -4303,11 +4309,39 @@ async function refreshFromEarly(args, values) {
   return {...result,updated,...(listing.length ? {listing} : {}),...(updated || listing.length || earlier.some(({status})=>['saved','files-added'].includes(status)) ? {status:'refreshed'} : {}),...(earlier.length ? {earlier} : {})};
 }
 
+/** The company that this command holds in memory instead of using its working copy; see companyInMemory. */
+let loadedCompany;
+/** Commands that work on the working copy itself, or on no company yet. */
+const NEEDS_FOLDER = new Set(['upload-employee-documents','upload-tasks','upload-outputs','upload-briefs','migrate-start','migrate-upload','migrate-open','open-from-early','bookkeeping-gaps',
+  'compare-with-early','download','create-company','company','verify-sign-in','forget-sign-in','workspace-use','workspace-set-default']);
+/** Loads the company from Early into memory when this command is to run on it there. Returns the call for access when it has none. */
+async function loadInMemory(command, token, values) {
+  const holds = heldInMemory();
+  loadedCompany = undefined;
+  if (!holds || !values.workspace || NEEDS_FOLDER.has(command) || !fs.existsSync(path.join(values.workspace,...companyPath))) return undefined;
+  const {data,company} = openWorkspace(values.workspace);
+  if (!keptInEarly(company)) return undefined;
+  requireThat(company.id === values['company-id'],'Pass the confirmed --company-id for this workspace');
+  const config = process.env.EARLY_TEAMS_CONFIG || path.join(os.homedir(), '.config', 'early-teams', 'config.json');
+  loadedCompany = companyInMemory({root:data.root,config,wanted:holds.wanted,runIn:(folder,companyId)=>(name,input)=>execute(name,input,{...values,workspace:folder,'company-id':companyId})});
+  const copy = earlyCopy(values);
+  if (token === undefined) return copy.access();
+  await loadedCompany.refresh(copy.postWith(token));
+  return undefined;
+}
+
+/** What this computer knows of a company kept in Early: {file, state(), remember(state)}. */
+function copyOf(config, data, company) {
+  if (loadedCompany) return loadedCompany;
+  const file = copyFile(config,data.root,company.id);
+  return {file,state:()=>readMigration(file),remember:next=>saveMigration(file,next)};
+}
+
 /** The private copy of a company kept in Early: its access, its refresh and what this computer knows of it. */
 function earlyCopy(values) {
   const {data,company} = openWorkspace(values.workspace);
   const config = process.env.EARLY_TEAMS_CONFIG || path.join(os.homedir(), '.config', 'early-teams', 'config.json');
-  const file = copyFile(config,data.root,company.id), state = ()=>readMigration(file), remember = next=>saveMigration(file,next);
+  const {file,state,remember} = copyOf(config,data,company);
   const current = () => { const now = openWorkspace(values.workspace); return {state:state(),company:now.company,org:now.data.load(now.data.orgPath)}; };
   return {file,state,remember,
     rootOf:storageId=>readConfig(config).outcomeStorage?.[company.id]?.[storageId],
@@ -4317,15 +4351,15 @@ function earlyCopy(values) {
     postWith:token=>migrationPost(state(),token,'Early\'s access has ended. Run the same command without a token, make its call again and then run it with the new one'),
     sendUnsent:(post,{keep,accept} = {})=>sendUnsent({state:state(),company,keep,accept,post,remember,pluginVersion:pluginVersion(),run:(name,input)=>execute(name,input,values)}),
     // A folder that Early lists only now may be in a drive that the user showed before.
-    refresh:async post=>{ const result = await refreshCompany({file,current,workspace:data.root,config,post,remember,
+    refresh:async post=>{ const result = loadedCompany ? await loadedCompany.refresh(post) : await refreshCompany({file,current,workspace:data.root,config,post,remember,
       run:(name,input)=>execute(name,input,values),runIn:(folder,companyId)=>(name,input)=>execute(name,input,{...values,workspace:folder,'company-id':companyId})}); connectFolders('refresh-from-early',values); return result; }};
 }
 
 /** Where Early says a department of a company kept there keeps its files, as this computer last saw it. */
-const storageInEarly = (config, data, company, functionKey) => keptInEarly(company) ? readMigration(copyFile(config,data.root,company.id)).departments?.[functionKey] : undefined;
+const storageInEarly = (config, data, company, functionKey) => keptInEarly(company) ? copyOf(config,data,company).state().departments?.[functionKey] : undefined;
 
 /** Whether Early keeps shared folders for this company, as this computer last saw it. */
-const sharesFolders = (config, data, company) => keptInEarly(company) && folderFeature(readMigration(copyFile(config,data.root,company.id)));
+const sharesFolders = (config, data, company) => keptInEarly(company) && folderFeature(copyOf(config,data,company).state());
 
 /** Where a new output's files go, as its record keeps it; see destination. `keepHere` is the user's choice for this one. */
 function newStorage(data, company, functionKey, outputKind, keepHere) {
@@ -4400,7 +4434,12 @@ async function saveInEarly(command, args, values, token) {
   if (token === undefined) return copy.access();
   const post = copy.postWith(token);
   requireThat(!await copy.sendUnsent(post),'This computer has changes from before that Early does not have yet, so nothing was saved. Run refresh-from-early first: it shows them');
-  return saveDirectly({file:copy.file,rootOf:copy.rootOf,refused:copy.refused,onSaved:copy.onSaved,prepare:(name,result)=>prepareFolder(openWorkspace(values.workspace).company,name,result),operation:operationName(command,args),post,state:copy.state,remember:copy.remember,pluginVersion:pluginVersion(),
+  return saveDirectly({file:copy.file,rootOf:copy.rootOf,refused:copy.refused,onSaved:copy.onSaved,prepare:(name,result,writes)=>{
+      const {data,company} = openWorkspace(values.workspace);
+      requireLoaded();
+      requirePlace(data.root,writes);
+      return prepareFolder(company,name,result);
+    },operation:operationName(command,args),post,state:copy.state,remember:copy.remember,pluginVersion:pluginVersion(),
     ...(command === 'department-storage' ? {chosen:{functionKey:args.functionKey,root:args.root}} : {}),
     ...(command === 'save-context' && args.scope === 'department' ? {brief:args.functionKey} : {}),
     attempt:()=>execute(command,args,values),refresh:()=>copy.refresh(post),replaced:()=>replacedBy(command,args,values),
@@ -4467,6 +4506,7 @@ async function folderOfNew(args, values, accessKey) {
     copy.remember({...copy.state(),key:accessKey});
     // It may have stopped while it saved this folder; that save is finished first.
     await refreshFromEarly({token:args.token},values);
+    if (args.outcomesFolder.create) makeFolder(args.outcomesFolder);
     const {root,driveRoot} = args.outcomesFolder, chosen = {root,...(driveRoot === undefined ? {} : {driveRoot})};
     const {status,after,reviewToken} = execute('company-outcomes-folder',chosen,values);
     requireThat(status === 'preview','Where this drive starts isn\'t known now');
@@ -5145,6 +5185,12 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
       requireThat(readOnly.has(command) || personaOperations.has(command) || departmentPreview(command,args) || staff?.preview(args) || command === 'create-company' || values.confirm,
         syncRecord(command) ? SYNC_RECORD_CONFIRM : 'Preview the change and get human approval before passing --confirm');
       refuseSync(command, values);
+      const loading = heldInMemory() && loadInMemory(command, earlyAccess ?? args.token, values);
+      if (!loading) return carryOut();
+      // One process can run several commands: the next one starts without this company.
+      return loading.then(access => { if (!access) return carryOut(); process.stdout.write(json(access)); return 0; }).catch(fail).finally(letGo);
+
+      function carryOut() {
       connectFolders(command, values);
       const direct = savesInEarly(command, args, values);
       requireThat(direct || earlyAccess === undefined || (values.workspace && keptInEarly(openWorkspace(values.workspace).company)), 'earlyAccess is only for a change to a company kept in Early');
@@ -5169,6 +5215,8 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
         : command === 'talent-pool-fetch' ? talentPoolFetch(args, values)
         : staff ? staff.run(args, values) : execute(command, args, values);
       const finish = result => {
+        // A change was checked before Early heard of it.
+        if (!direct) requireLoaded();
         const reviewed = personaOperations.has(command) || departmentMetadata.has(command) || command==='save-workspace-timezone';
         // Only a company that was just opened: the old folder is never written.
         if (result.status !== 'needs-access' && ((refreshAfter.has(command) && result.status !== 'preview' && (!['migrate-open','open-from-early'].includes(command) || result.status === 'opened')) || (command === 'refresh-from-early' && result.status === 'refreshed') || (reviewed && result.status === 'saved') || (command==='company' && args.action==='add' && result.status==='saved'))) {
@@ -5200,6 +5248,7 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
         return 0;
       };
       return result instanceof Promise ? result.then(finish).catch(fail) : finish(result);
+      }
   }
 }
 

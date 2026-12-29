@@ -1,7 +1,7 @@
 // Moving a company from its local folder to Early. The preview says what would move, what stays on
 // this computer and what Early would refuse, each by name, so nothing is left behind silently. It only
 // reads: nothing is written here or sent to Early.
-import fs from 'node:fs';
+import { disk as fs } from './memory.mjs';
 import path from 'node:path';
 import { BRIEF_MAX_BYTES, briefCategoriesProblem, employeeChangeProblem } from './early-limits.mjs';
 import { hireChanges, removedGuidance } from './employee-history.mjs';

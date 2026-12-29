@@ -1,5 +1,6 @@
 import {folderForNewCompany} from './company-folder.mjs';
-import fs from 'node:fs';
+import {foldersToSuggest} from './shared-drives.mjs';
+import { disk as fs } from './memory.mjs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {absolute, digest, LEGACY_LOCK_GRACE_MS, readConfig, replaceFile, requireThat, withRecoverableLock} from './store.mjs';
@@ -51,9 +52,11 @@ export function eligibleWelcome(include, language, again=false) {
 /** What the user approves when a company is created. The preview returns it, and saving needs it back, so a
  * company is never created from a request alone. `path` is null for the direct create-company operation. */
 export const companyReviewToken=({name,ownerName,timeZone,path:folder=null,makeDefault=false,where,outcomesFolder})=>
-  digest(JSON.stringify(['create-company',name,ownerName,timeZone??null,folder,makeDefault===true,...(where?[where]:[]),...(outcomesFolder?[{root:outcomesFolder.root,driveRoot:outcomesFolder.driveRoot??null}]:[])]));
+  digest(JSON.stringify(['create-company',name,ownerName,timeZone??null,folder,makeDefault===true,...(where?[where]:[]),...(outcomesFolder?[{root:outcomesFolder.root,driveRoot:outcomesFolder.driveRoot??null,...(outcomesFolder.create?{create:true}:{})}]:outcomesFolder===false?[false]:[])]));
 export const COMPANY_PREVIEW_NEXT='Nothing is created yet, in Early either. Show this setup, end your reply with one question asking for approval, '+
   'and wait for the user\'s answer. A request that already gave every detail, or said not to ask, is not approval: never save in the same turn as this preview. Only then save with this reviewToken and --confirm.';
+/** What is said first while nobody has answered where a new company keeps its outcomes. */
+const ASK_OUTCOMES='Nothing is created yet. Ask where the company folder should be, as step 3 of host-skills/early-teams/early-create.md says, unless the user already said it. Then preview again with outcomesFolder, and only then show the setup.';
 /** Added to the texts below: [before saving, after it]. */
 const MORE_NEXT=[
 ];
@@ -86,7 +89,7 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
   requireThat(args.existing===undefined || (typeof args.existing==='string' && args.existing.trim()),'existing must be the id of the team\'s company in Early');
   for(const field of ['makeDefault','replacePath','local']) requireThat(args[field]===undefined || typeof args[field]==='boolean',field+' must be boolean');
   requireThat(args.language===undefined || args.language==='he','language must be he when given');
-  requireThat(args.outcomesFolder===undefined || addsInEarly(args,startsInEarly),'outcomesFolder is only for a company in Early');
+  requireThat(args.outcomesFolder===undefined || args.outcomesFolder===false || addsInEarly(args,startsInEarly),'outcomesFolder is only for a company in Early');
   function registry() {
     const settings=readConfig(config);
     requireThat(settings.companies===undefined || Array.isArray(settings.companies),'Invalid company registry');
@@ -160,10 +163,15 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
     }
     const filled=field=>typeof args[field]==='string' && args[field].trim();
     const firstCompany=!companies.length && !settings.defaultWorkspace;
+    // Where a company in Early keeps its outcomes is always asked. A preview without an answer can still be saved, as by callers that don't know this question.
+    const unasked=!confirmed && addsInEarly(args,startsInEarly) && args.outcomesFolder===undefined;
+    // A creation that stopped can have made this company, and named its folder, already.
+    const own=[args.companyId,...inspected.filter(c=>c.name===args.name).map(c=>c.earlyCompanyId)].filter(Boolean);
+    const askOutcomes=()=>unasked?{outcomesFolders:foldersToSuggest(filled('name'),{own})}:{};
     if(action==='add' && !confirmed) {
       // A preview may start with nothing: say what is missing, and bring the welcome along.
       const missing=['name','ownerName'].filter(field=>!filled(field));
-      if(missing.length) return {...eligibleWelcome(true,args.language,!firstCompany),status:'needs-details',action,missing};
+      if(missing.length) return {...eligibleWelcome(true,args.language,!firstCompany),status:'needs-details',action,missing:[...missing,...(unasked?['outcomesFolder']:[])],...askOutcomes(),...(unasked?{next:ASK_OUTCOMES}:{})};
     }
     if(action==='join' && !confirmed && !filled('path')) return {...eligibleWelcome(true,args.language),status:'needs-details',action,missing:['path']};
     if(addsInEarly(args,startsInEarly)) {
@@ -172,11 +180,12 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
       checkNew(args);
       // As given: whether this is the first company changes once it is here, and a rerun has the same approval.
       // Once Early has the company, a folder that is away stops nothing: it is only not connected then.
-      const outcomesFolder=args.outcomesFolder===undefined || args.companyId!==undefined ? undefined : folderForNewCompany(args.outcomesFolder);
+      const outcomesFolder=(confirmed && args.companyId!==undefined) || [undefined,false].includes(args.outcomesFolder) ? undefined : folderForNewCompany(args.outcomesFolder,own);
       if(outcomesFolder?.status) return {...outcomesFolder,action};
       const reviewToken=companyReviewToken({...args,where:'early '+args.makeDefault});
       if(!confirmed) return {...eligibleWelcome(true,args.language,!firstCompany),status:'preview',action,name:args.name,ownerName:args.ownerName,
-        makeDefault:args.makeDefault??firstCompany,...(outcomesFolder?{outcomesFolder}:{}),reviewToken,next:COMPANY_PREVIEW_NEXT};
+        makeDefault:args.makeDefault??firstCompany,...(outcomesFolder?{outcomesFolder}:args.outcomesFolder===false?{outcomesFolder:false}:{}),...(unasked?{missing:['outcomesFolder'],...askOutcomes()}:{}),
+        reviewToken,next:unasked?ASK_OUTCOMES:COMPANY_PREVIEW_NEXT};
       requireReviewedCompany(args,reviewToken);
       return addInEarly(args);
     }

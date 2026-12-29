@@ -1,6 +1,6 @@
 import {markdownPreview} from './markdown-preview.mjs';
 import {withCompanyConfigLock} from './company-registry.mjs';
-import fs from 'node:fs';
+import { disk as fs } from './memory.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL,fileURLToPath} from 'node:url';
@@ -555,7 +555,7 @@ function companyContentStore(entry,company,place) {
   const root=readConfig(configFile()).outcomeStorage?.[company.id]?.[place.id],scope=company.earlyCompanyId;
   if(typeof root!=='string' || !isCompanyFolder(root,company,place.id)) throw unavailable();
   guardFolder(root,path.join(root,...companyMarker(company)),place.id);
-  return contentStore(entry,{root,scope,target:store(root),base:outputsBase('company',scope,entry.dir[1]),unavailable});
+  return {...contentStore(entry,{root,scope,target:store(root),base:outputsBase('company',scope,entry.dir[1]),unavailable}),ofCompany:true};
 }
 /** Reads and writes one outcome's files in a folder outside the workspace, once that is known to be its own. */
 function contentStore(entry,{root,scope,target,base,unavailable}) {

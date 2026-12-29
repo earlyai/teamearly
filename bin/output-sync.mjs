@@ -60,9 +60,9 @@ export function outputTitle(value) {
 /** Every output in the workspace: {dir, record}, by its folder; with `only`, those in a folder of that ID. */
 export function outputEntries(data, only) {
   const entries = [];
-  for (const fn of data.dirs(['outputs'])) {
-    for (const category of data.dirs(['outputs', fn])) {
-      for (const outputId of data.dirs(['outputs', fn, category])) {
+  for (const fn of data.dirs(['outputs'], only)) {
+    for (const category of data.dirs(['outputs', fn], only)) {
+      for (const outputId of data.dirs(['outputs', fn, category], only)) {
         if (only !== undefined && outputId !== only) continue;
         const dir = ['outputs', fn, category, outputId];
         const raw = data.read([...dir, 'output.json'], true);

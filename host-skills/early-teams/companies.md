@@ -26,6 +26,7 @@ and when saving, and skip the paragraph that begins "When signed in".
 First preview the create with whatever the user gave, even nothing (`language:"he"` in Hebrew); a result
 may include `welcome` (see Welcome first in the main skill). Ask one short question only for what it
 lists as `missing`: the company's name and the user's name (they own it). When both are missing, ask for both.
+(`outcomesFolder` in `missing` is only for a company in Early: ask it as step 3 of [Create a company in Early](early-create.md) says.)
 Suggest `TeamEarly/<company name>` inside the user's Documents folder, passed as an absolute path
 (on Windows, use the actual Documents folder, which OneDrive may have moved). If that folder exists,
 suggest `<company name> 2` or ask. Use another folder only when the user names one. Don't ask about

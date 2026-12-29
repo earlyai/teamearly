@@ -4,7 +4,7 @@
 // outcome-visibility.json ({visible, recordMetadata}), is kept in step with the record: the local
 // dashboard's buttons and earlier plugin versions write only that file, so when it disagrees with
 // the record it is the newer local choice, and it is carried into the record on the next save or sync.
-import fs from 'node:fs';
+import { disk as fs } from './memory.mjs';
 import path from 'node:path';
 import { isoTime } from './record-metadata.mjs';
 import { json } from './store.mjs';

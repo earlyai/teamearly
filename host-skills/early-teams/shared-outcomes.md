@@ -28,7 +28,7 @@ Ask only about a folder that isn't `connected`. When nothing is returned, say no
 
 ## Choose the folder
 
-Only when the user asks to have a shared folder for the company's outcomes, or to change it or turn it off. Never propose one yourself. Any drive that the whole team syncs works.
+When the user asks to have a shared folder for the company's outcomes, or to change it or turn it off. A new company is asked about it once, as [Create a company in Early](early-create.md) says; don't propose one at any other time, unless a result says so. Any drive that the whole team syncs works.
 The company's folder can be changed by its owner or a team admin. For one department's own folder, follow [Outcome storage](department.md#outcome-storage).
 
 1. Get the absolute path of an existing folder. Never create one unless the user asks.
@@ -41,6 +41,9 @@ The company's folder can be changed by its owner or a team admin. For one depart
    - `personal-area`: this folder is in the user's own area of the drive. Teammates can use it only if it is shared with them.
    - `teammates-not-asked`: the team already has this path, so teammates aren't asked again. If this is the same folder, that is fine. If it is a new copy in another drive, their outcomes still go to the old one: suggest another name for the new folder first. If the user goes on, each teammate has to connect it.
 4. End with one question. After a yes in their next message, run the same with `reviewToken`, `--confirm` and `earlyAccess`, as [Work directly in Early](early-direct.md) says for every change.
+
+Approved outcomes are in a folder for each department, directly in the company folder; drafts and versions are in `early-teams`, which nobody should change. Outcomes that were there before stay where they are and still open.
+People can keep their own files in a department's folder: TeamEarly never changes them.
 
 When the team moved or renamed its folder, choose it again at its new path: it stays the same folder. Teammates with only one drive of that kind mostly follow by themselves, and the others are asked once. Until they answer, nothing is saved in the old one. Only a move to the same path in another drive isn't noticed: see `teammates-not-asked`.
 After it is turned off, new outcomes stay on each person's computer, and teammates can't open their files. Say so before the question.

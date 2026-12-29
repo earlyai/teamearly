@@ -3,7 +3,7 @@
 // outcomes, briefs and meeting settings are replaced one by one. The team is built again beside the copy, with
 // the code that opens a company, and then only the files that differ are replaced.
 import { randomBytes } from 'node:crypto';
-import fs from 'node:fs';
+import { disk as fs } from './memory.mjs';
 import path from 'node:path';
 import { withCompanyConfigLock } from './company-registry.mjs';
 import { bringInBriefs, bringInLocations, bringInMeetingSettings, bringInTeam, bringInWork, compare, downloadAll, onlyDisagreesInEarly } from './migrate-open.mjs';
@@ -11,7 +11,7 @@ import { downloadLists, idOf, migrationFile, uploadCompany } from './migrate-upl
 import { digest, json, readConfig, replaceFile, requireThat, store, withRecoverableLock } from './store.mjs';
 
 const TEAM_LISTS = ['departments', 'departmentHeads', 'seats', 'people', 'employees', 'employeeDocuments', 'employeeChanges'];
-const TEAM_KINDS = new Set(['department', 'department-head', 'seat', 'person', 'employee', 'employee-document', 'employee-photo', 'employee-change']);
+export const TEAM_KINDS = new Set(['department', 'department-head', 'seat', 'person', 'employee', 'employee-document', 'employee-photo', 'employee-change']);
 /** The team's texts, which are kept between refreshes: how each is asked for, by its row in Early's list. */
 const TEXTS = {
   documents: { kind: 'employee-document', ask: key => { const [employee, kind, name = ''] = key.split('/'); return { employee, kind, key: name }; } },
@@ -199,7 +199,7 @@ const filesIn = (root, parts = []) => {
 export function saveRefreshedTeam({ data, company, org, from, early }) {
   if (from !== undefined) {
     const built = store(from), next = built.load(data.orgPath);
-    // A department's internal ID is made on each computer, so this one keeps its own.
+    // Departments that came here before their internal ID was worked out from their key have another one, and keep it.
     const own = new Map(org.teams.map(team => [team.functionKey, team.id]));
     let text = built.read(data.orgPath);
     for (const team of next.teams) if (own.has(team.functionKey)) text = text.replaceAll(JSON.stringify(team.id), JSON.stringify(own.get(team.functionKey)));

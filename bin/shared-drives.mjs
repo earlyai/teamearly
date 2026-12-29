@@ -18,7 +18,7 @@ const folders = folder => {
   try { return fs.readdirSync(folder).filter(name => !name.startsWith('.') && isFolder(path.join(folder, name))).sort(); }
   catch { return []; }
 };
-const DISK = { isFolder, folders, read: file => fs.readFileSync(file, 'utf8') };
+const DISK = { isFolder, folders, real: folder => { try { return fs.realpathSync(folder); } catch { return folder; } }, read: file => fs.readFileSync(file, 'utf8') };
 
 /**
  * The drives found on this computer: [{drive, root, personal}]. In a `personal` one teammates may see a shared folder
@@ -59,6 +59,44 @@ function dropboxFolders(file, disk) {
   catch { return []; }
 }
 
+/** Whether a drive only holds the places that teams share, such as Google's shared drives or the libraries of an organization. */
+const holdsPlaces = ({ drive, personal }) => !personal && drive !== 'dropbox';
+/** A place in a drive as the user sees it: "Google Drive, Shared drives/Files/Acme". */
+export const placeName = (drive, root, shared) => [driveName(drive), [...(drive === 'google-drive' ? [path.win32.basename(root)] : []), ...(shared ? [shared] : [])].join('/')].filter(Boolean).join(', ');
+/** A name as a folder that every computer takes: `other` when nothing is left of it, and with `kind` added when it means something else there. */
+function folderName(name, { most, kind, other, reserved = [] }) {
+  const plain = [...name.normalize('NFC').replace(/[<>:"/\\|?*@\p{C}\p{Zl}\p{Zp}\s]+/gu, ' ').replace(/^[\s.~]+/, '')].slice(0, most).join('').replace(/[\s.]+$/, '');
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(plain) || reserved.includes(plain.toLowerCase()) ? plain + ' ' + kind : plain || other;
+}
+const companyFolderName = name => folderName(name, { most: 80, kind: 'company', other: 'Company' });
+/** The folder with TeamEarly's own files in a shared folder. */
+export const OWN_FOLDER = 'early-teams';
+/** A department's folder in the company folder: its name as people see it. Short, since a path on Windows has little room. */
+export const departmentFolderName = (name, functionKey) => folderName(name, { most: 60, kind: 'department', other: functionKey, reserved: [OWN_FOLDER] });
+/** Whether a company that isn't one of `own` (IDs in Early) already has this as its company folder. */
+export const usedByAnother = (folder, own, { disk = DISK, flavor = path } = {}) => disk.folders(flavor.join(folder, OWN_FOLDER)).some(id => {
+  if (own.includes(id)) return false;
+  try { return JSON.parse(disk.read(flavor.join(folder, OWN_FOLDER, id, 'storage.json'))).companyId === id; } catch { return false; }
+});
+const MOST_SUGGESTED = 3;
+
+/**
+ * Folders to offer for a new company's outcomes, in the places that a team shares: [{place, root, create?}], with `create`
+ * for one that isn't there yet. Without the company's name, only [{place}]. One that a company outside `own` uses is left out. Every drive comes before a second place in one.
+ */
+export function foldersToSuggest(name, { own = [], drives = findDrives(), disk = DISK, takes = takesFiles, flavor = path } = {}) {
+  const inDrive = found => (holdsPlaces(found) ? disk.folders(found.root).slice(0, MOST_FOLDERS).map(item => flavor.join(found.root, item)) : [found.root]).filter(takes).slice(0, MOST_SUGGESTED).flatMap(area => {
+    const root = name && flavor.join(area, ...(flavor.basename(area) === 'TeamEarly' ? [] : ['TeamEarly']), companyFolderName(name));
+    if (root && usedByAnother(root, own, { disk, flavor })) return [];
+    const place = placeName(found.drive, found.root, below(root || area, found.root, flavor).split(flavor.sep).join('/'));
+    return root ? { place, root, ...(disk.isFolder(root) ? {} : { create: true }) } : { place };
+  });
+  // An app may also link its drive from an older place.
+  const seen = new Set(), real = disk.real ?? (folder => folder);
+  const each = drives.filter(({ root, personal }) => !personal && !seen.has(real(root)) && seen.add(real(root))).map(inDrive);
+  return Array.from({ length: MOST_SUGGESTED }, (_, index) => each.flatMap(places => places[index] ?? [])).flat().slice(0, MOST_SUGGESTED);
+}
+
 /** The innermost of these drives that contains this folder, or undefined. */
 export const driveOf = (folder, drives, flavor = path) => drives.filter(({ root }) => below(folder, root, flavor) !== undefined).sort((a, b) => b.root.length - a.root.length)[0];
 
@@ -75,6 +113,14 @@ export function realFolder(folder) {
   if (process.platform !== 'win32') return real;
   const { root } = path.parse(real), start = root.replace(/^[a-z]:/, letter => letter.toUpperCase());
   return path.relative(root, real).split(path.sep).filter(Boolean).reduce((at, name) => path.join(at, storedName(at, name)), start);
+}
+/** The same for a folder that may not be there yet: what is there by its own name, and the rest as given. */
+function realOrNew(folder) {
+  const rest = [];
+  while (!fs.existsSync(folder) && path.dirname(folder) !== folder) { rest.unshift(path.basename(folder)); folder = path.dirname(folder); }
+  requireThat(fs.existsSync(folder), 'There is no drive at ' + folder + '. Nothing was changed');
+  requireThat(isFolder(folder), folder + ' is a file, not a folder. Nothing was changed');
+  return path.join(realFolder(folder), ...rest);
 }
 /** The names of a shared path as the disk has them. */
 function asOnDisk(folder, names) {
@@ -130,25 +176,27 @@ const UNSHAREABLE = {
 /**
  * The folder that a user chose for the team, split where their drive starts: {root, driveRoot, path, drive, personal}. When
  * that isn't known and wasn't given, {status: 'needs-drive-root'}. The path is split as the user gave it, since a drive's
- * app may show a shared folder as a link; `root` is the folder itself.
+ * app may show a shared folder as a link; `root` is the folder itself. With `create` the folder may be one that isn't there
+ * yet (`isNew`); nothing is made here.
  */
-export function teamFolder({ root, driveRoot }, { found = findDrives(), home = os.homedir() } = {}) {
+export function teamFolder({ root, driveRoot, create = false }, { found = findDrives(), home = os.homedir() } = {}) {
   for (const given of [root, driveRoot]) {
     if (given === undefined) continue;
     requireThat(typeof given === 'string' && path.isAbsolute(given), 'Pass an existing absolute folder');
-    requireThat(isFolder(given), 'There is no folder at ' + given + '. Nothing was changed');
+    requireThat(isFolder(given) || (create && given === root), 'There is no folder at ' + given + '. Nothing was changed');
   }
   requireThat(root !== undefined, 'Pass root, the folder that the team shares');
-  const at = path.normalize(root).replace(/(?<=[^\\/:])[\\/]+$/, ''), known = driveOf(at, found) ?? driveOf(realFolder(at), found);
+  const at = path.normalize(root).replace(/(?<=[^\\/:])[\\/]+$/, ''), known = driveOf(at, found) ?? driveOf(realOrNew(at), found);
   if (!known && driveRoot === undefined) return { status: 'needs-drive-root', folder: at };
   const start = driveRoot === undefined ? known.root : path.normalize(driveRoot).replace(/(?<=[^\\/:])[\\/]+$/, '');
   // Above where a drive starts are the account and this computer's own folders.
   requireThat(!known || start === known.root || below(start, known.root) !== undefined, 'The drive starts at ' + known?.root + ', not above it. Nothing was changed');
   requireThat([[home, start], [realFolder(fs.existsSync(home) ? home : path.parse(start).root), realFolder(start)]].every(([own, from]) => below(own, from) === undefined), 'This is more than the shared drive: it has the user\'s own folder in it. Pass where the drive starts. Nothing was changed');
-  const typed = splitFolder(at, start), { path: given, problem } = typed.problem === 'outside_drive' ? splitFolder(realFolder(at), realFolder(start)) : typed;
+  const typed = splitFolder(at, start), { path: given, problem } = typed.problem === 'outside_drive' ? splitFolder(realOrNew(at), realFolder(start)) : typed;
   requireThat(problem !== 'outside_drive', 'The folder isn\'t inside ' + start + '. Nothing was changed');
   requireThat(!problem, (UNSHAREABLE[problem] ?? 'A folder\'s name there can\'t be used on every computer (' + problem + '). Choose another folder.') + ' Nothing was changed');
-  const real = realFolder(at), realStart = realFolder(start), shared = asOnDisk(realStart, given.split('/')).join('/'), again = sharedAt(realStart, shared);
-  requireThat(again && realFolder(again) === real, 'The folder can\'t be found again from ' + start + '. Choose it by its own path in the drive. Nothing was changed');
-  return { root: real, driveRoot: realStart, path: shared, drive: known?.drive ?? 'other', personal: known?.personal ?? false };
+  const real = realOrNew(at), realStart = realFolder(start), shared = asOnDisk(realStart, given.split('/')).join('/'), isNew = !isFolder(at), again = isNew ? undefined : sharedAt(realStart, shared);
+  requireThat(isNew || (again && realFolder(again) === real), 'The folder can\'t be found again from ' + start + '. Choose it by its own path in the drive. Nothing was changed');
+  requireThat(!isNew || !known || !holdsPlaces(known) || isFolder(path.join(realStart, shared.split('/')[0])), 'A new folder has to be inside a folder that the team already has there. Nothing was changed');
+  return { root: real, driveRoot: realStart, path: shared, drive: known?.drive ?? 'other', personal: known?.personal ?? false, ...(isNew ? { isNew } : {}) };
 }

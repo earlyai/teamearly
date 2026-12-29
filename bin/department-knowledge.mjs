@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import { disk as fs } from './memory.mjs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { digest, json, key, requireThat, store } from './store.mjs';

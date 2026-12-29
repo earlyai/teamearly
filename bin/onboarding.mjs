@@ -4,7 +4,7 @@ import {knowledgeDocumentStore,knowledgeIndexOverview,readKnowledgeIndex,readKno
 import { departmentContextStore, departmentStorage } from './department-knowledge.mjs';
 import { departmentBriefPath } from './organization.mjs';
 import {departmentTopicDefinitions,departmentTopicGroup,departmentTopicInventory,departmentTopicRequired} from './department-topics.mjs';
-import fs from 'node:fs';
+import { disk as fs, inMemory } from './memory.mjs';
 import { join } from 'node:path';
 import { digest, json, key, localLockPath, requireThat, text } from './store.mjs';
 import { BRIEF_MAX_BYTES, briefProblem, refuse } from './early-limits.mjs';
@@ -225,6 +225,7 @@ export function onboard(command, args, data, company, org, by) {
     return indexed === undefined ? result : {...result,categories:indexed?.sha256 === result.sha256 ? indexed.categories : null};
   }
 
+  if (inMemory(data.root)) return applyContext(command,args,data,company,path,destination,by);
   // Acquire before reading the brief, including on its first save. A busy or
   // abandoned lock must never be stolen from another writer.
   // The lock lives on this computer, not in the synced workspace; an older build's lock there

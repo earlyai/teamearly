@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { knowledgePlace } from './department-knowledge.mjs';
 import { idOf } from './migrate-upload.mjs';
+import { inMemory } from './memory.mjs';
 import { recordVisible } from './outcome-visibility.mjs';
 import { digest, replaceFile, requireThat, stage, withRecoverableLock, writeGuarded, writeStaged, writeUntouched } from './store.mjs';
 
@@ -192,7 +193,7 @@ export async function finishSaves(options) {
  * so that an operation whose answer was lost is finished when it is run again, and never done twice.
  * `chosen` is what the user approved for a department's knowledge, and `brief` the department whose brief this
  * saves; see changedRecords. `replaced()` tells what the operation replaces as a whole without a review:
- * {name, value, now}. It is only replaced as this computer had it. `prepare(command, result)` does what has to be there
+ * {name, value, now}. It is only replaced as this computer had it. `prepare(command, result, writes)` does what has to be there
  * before Early hears of the change, and `onSaved(command, result)` what follows once Early has it.
  */
 export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, brief, replaced = () => undefined, prepare = () => {}, ...options }) {
@@ -237,7 +238,7 @@ export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, 
       const unlike = changes.find(change => differs.has(change.id));
       requireThat(!unlike, unlike?.name + ' is not here as Early has it, so it can\'t be changed from this computer. Nothing was saved');
       const done = { ...result, ...(earlier.length ? { earlier } : {}) }, command = operation.split(' ')[0];
-      prepare(command, result);
+      prepare(command, result, writes);
       if (!changes.length) {
         const requestId = randomUUID();
         const waits = locked(() => {
@@ -308,7 +309,8 @@ function movedTo(root, write) {
   return { ...write, root, file: at(write.file), guard: at(write.guard) };
 }
 const hold = (file, requestId, writes) => replaceFile(heldFile(file, requestId),
-  JSON.stringify(writes.map(({ content, ...write }) => ({ ...write, content: content === null ? null : Buffer.from(content).toString('base64') }))));
+  // A company in memory has its records from Early again: only what is on this computer waits here.
+  JSON.stringify(writes.filter(({ file: at }) => !inMemory(at)).map(({ content, ...write }) => ({ ...write, content: content === null ? null : Buffer.from(content).toString('base64') }))));
 const readHeld = (file, requestId) => {
   const held = heldFile(file, requestId);
   return !fs.existsSync(held) ? [] : JSON.parse(fs.readFileSync(held, 'utf8')).map(write => ({ ...write, content: write.content === null ? null : Buffer.from(write.content, 'base64') }));

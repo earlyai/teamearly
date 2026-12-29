@@ -1,7 +1,7 @@
 import { personaRepository, personaView } from './persona-config.mjs';
-import fs from 'node:fs';
+import { disk as fs } from './memory.mjs';
 import path from 'node:path';
-import { json, key, requireThat } from './store.mjs';
+import { digest, json, key, requireThat } from './store.mjs';
 
 export function organizationPaths(schemaVersion) {
   const prefix = schemaVersion >= 2 ? ['organization'] : [];
@@ -9,6 +9,12 @@ export function organizationPaths(schemaVersion) {
 }
 
 export const departmentBriefPath = functionKey => ['knowledge','teams',key(functionKey,'department key'),'brief.md'];
+
+/**
+ * The internal ID of a new department's team, worked out from the department's key. Early doesn't keep it, so every
+ * load of a company has to come to the same one: review tokens include it, and a hire names it.
+ */
+export const departmentTeamId = functionKey => 'team_' + digest('department:' + functionKey).slice(0, 32);
 
 export function departments(org) {
   const groups = new Map();

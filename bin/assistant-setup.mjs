@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import { disk as fs } from './memory.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { assistantPlaybooks } from './personal-assistant.mjs';
