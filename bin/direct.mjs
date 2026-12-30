@@ -23,13 +23,16 @@ const FINISHED_MS = 24 * 60 * 60 * 1000;
 
 /** These add something or can't be undone, so the same command always means the change that was made already. */
 const ONCE = new Set(['add-person', 'hire', 'start-team', 'retire-employee', 'department-create', 'department-join', 'start-task', 'complete-step', 'close-task', 'task-feedback',
-  'save-output', 'save-update-outcome', 'repair-meeting', 'save-workflow-cleanup', 'save-workflow-migration', 'backfill-outcome-summaries']);
+  'save-output', 'save-update-outcome', 'repair-meeting', 'save-meeting', 'delete-meeting', 'save-workflow-cleanup', 'save-workflow-migration', 'backfill-outcome-summaries']);
 
 /** The operations saved this way so far, by the name they run under. */
 export const DIRECT_OPERATIONS = new Set(['add-person', 'rename-company', 'save-workspace-timezone', 'department-create', 'department-update', 'department-assign-head',
   'department-storage', 'department-outcome-storage', 'department-join', 'hire', 'start-team', 'retire-employee', 'playbook', 'persona-profile', 'schedule',
   'save-context', 'save-workflow-cleanup', 'save-workflow-migration', 'start-task', 'complete-step', 'close-task', 'task-feedback', 'save-output', 'approve-output',
-  'save-outcome-summary', 'company-outcomes-folder', 'save-update-outcome', 'backfill-outcome-summaries', 'set-outcome-visibility', 'configure-meeting-workflow', 'repair-meeting']);
+  'save-outcome-summary', 'company-outcomes-folder', 'save-update-outcome', 'backfill-outcome-summaries', 'set-outcome-visibility', 'configure-meeting-workflow', 'repair-meeting', 'save-meeting', 'share-meeting', 'delete-meeting', 'save-automatic-summary']);
+
+/** The folder of an outcome that was placed, saved in its task by the command that placed it. Nobody asked for it, so a later command that finishes it tells nothing of it. */
+export const OUTCOME_FOLDER = 'outcome-folder';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -42,7 +45,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * `place` is the shared path just chosen for a department's outcomes, {functionKey, storageId, path, drive}: the records
  * never have one, so that nothing else sends a path that a teammate changed since.
  */
-export function changedRecords({ before, after, rows, departments = {}, chosen, brief, place }) {
+export function changedRecords({ before, after, rows, departments = {}, chosen, brief, place, hidden }) {
   const was = new Map(before.records.map(record => [idOf(record), record])), named = new Set(before.refused.map(item => JSON.stringify(item)));
   const [refused] = after.refused.filter(item => !named.has(JSON.stringify(item)));
   requireThat(!refused, 'Early can\'t save ' + refused?.name + ': ' + refused?.reason + '. Nothing was saved');
@@ -70,7 +73,7 @@ export function changedRecords({ before, after, rows, departments = {}, chosen, 
     const unseen = Object.keys(settings).length > 0 || Object.keys(extra).length > 0;
     if (old && same(old.data, record.data) && !unseen) continue;
     if ((ADDED_ONCE.has(record.kind) && row) || (record.onlyIfInEarly && !row)) continue;
-    const byEtag = record.kind === 'employee-photo' || unseen;
+    const byEtag = ['employee-photo', 'meeting'].includes(record.kind) || unseen;
     add(record, { ...record.data, ...settings, ...extra, ...(WITHOUT_REVISION.has(record.kind) ? {} : { baseRevision: row?.revision ?? 0 }) },
       byEtag ? { baseEtag: row?.etag ?? null } : {});
   }
@@ -78,9 +81,12 @@ export function changedRecords({ before, after, rows, departments = {}, chosen, 
   for (const record of before.records) {
     if (here.has(idOf(record)) || !rows.has(idOf(record))) continue;
     if (record.kind === 'employee-photo') { add(record, { employee: record.key, photo: null }, { baseEtag: rows.get(idOf(record)).etag }); continue; }
+    if (record.kind === 'meeting') { add(record, { meeting: record.key, deleted: true }, { baseEtag: rows.get(idOf(record)).etag }); continue; }
     requireThat(record.kind === 'seat', record.name + ' can\'t be removed from Early, so nothing was saved');
     add(record, { seat: record.key, removed: true, baseRevision: rows.get(idOf(record)).revision });
   }
+  // One that its user can't open is not among the records.
+  if (hidden) add({ kind: 'meeting', key: hidden.meeting, name: 'the meeting' }, { meeting: hidden.meeting, deleted: true }, { baseEtag: hidden.etag });
   return changes;
 }
 
@@ -181,7 +187,7 @@ export async function finishSaves(options) {
       status = state().pending?.[requestId] ? 'unknown' : 'not-saved';
     }
     if (status === 'saved') filesWaiting = await bringIn(requestId, item.command, readHeld(file, requestId), left(item, reply)); else if (status === 'not-saved') forget(requestId);
-    earlier.push({ operation: item.command, status, ...waitingFiles(filesWaiting) });
+    if (item.command !== OUTCOME_FOLDER) earlier.push({ operation: item.command, status, ...waitingFiles(filesWaiting) });
   }
   return earlier;
 }
@@ -194,10 +200,10 @@ export async function finishSaves(options) {
  * `chosen` is what the user approved for a department's knowledge, and `brief` the department whose brief this
  * saves; see changedRecords. `replaced()` tells what the operation replaces as a whole without a review:
  * {name, value, now}. It is only replaced as this computer had it. `prepare(command, result, writes)` does what has to be there
- * before Early hears of the change, and `onSaved(command, result, own)` what follows once Early has it. `own()` tells what of the change
+ * before Early hears of the change, `hidden()` is a meeting to delete that this user can't open: {meeting, etag}, and `onSaved(command, result, own)` what follows once Early has it. `own()` tells what of the change
  * only this computer keeps, so that it is not lost with Early's answer.
  */
-export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, brief, replaced = () => undefined, prepare = () => {}, ...options }) {
+export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, brief, replaced = () => undefined, prepare = () => {}, hidden = () => undefined, ...options }) {
   const { file, refresh, state, remember } = options, { locked, forget, addFiles, addWaiting, bringIn, told, left, send, own } = sending(options);
   const seen = replaced();
 
@@ -208,8 +214,8 @@ export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, 
     let filesWaiting = false;
     if (reply.status === 'saved') filesWaiting = await bringIn(requestId, item.command, readHeld(file, requestId), mine ? undefined : left(item, reply)); else forget(requestId);
     const waits = waitingFiles(filesWaiting);
-    if (!mine) earlier.push({ operation: item.command, status: reply.status === 'saved' ? 'saved' : 'not-saved', ...waits });
-    else if (reply.status === 'saved') return { ...item.result, ...waits, ...(earlier.length ? { earlier } : {}) };
+    if (!mine && item.command !== OUTCOME_FOLDER) earlier.push({ operation: item.command, status: reply.status === 'saved' ? 'saved' : 'not-saved', ...waits });
+    else if (mine && reply.status === 'saved') return { ...item.result, ...waits, ...(earlier.length ? { earlier } : {}) };
   }
   // A refresh or another command finished this one meanwhile. It says so once; after that the same command is a new change.
   // It is a new change too when its records were changed since, such as when the user goes back to an earlier value.
@@ -235,7 +241,7 @@ export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, 
         found?.now + '. Look at it first; running the same command again replaces it');
       const before = read();
       const { result: { result, after, mine }, writes } = stage(() => { const result = attempt(); return { result, after: read(), mine: own() }; });
-      const changes = changedRecords({ before, after, rows: new Map(rows.map(row => [idOf(row), row])), departments: state().departments, chosen, brief, place: result });
+      const changes = changedRecords({ before, after, rows: new Map(rows.map(row => [idOf(row), row])), departments: state().departments, chosen, brief, place: result, hidden: hidden() });
       const unlike = changes.find(change => differs.has(change.id));
       requireThat(!unlike, unlike?.name + ' is not here as Early has it, so it can\'t be changed from this computer. Nothing was saved');
       const done = { ...result, ...(earlier.length ? { earlier } : {}) }, command = operation.split(' ')[0];

@@ -3,7 +3,7 @@
 Use the active hire's chosen workflow and scoped guidance. This workflow records results;
 it does not authorize outreach, task creation from recommendations, or CRM changes.
 
-When `workspace` returns `active.savesMeetings: false`, follow **Without a folder here** in [Work directly in Early](early-direct.md) first.
+When `workspace` returns `active` without a `path`, the company is in Early: follow **In a company in Early** below as well. Where it differs from the steps, it comes first.
 
 ## Enable the workflow
 
@@ -108,3 +108,31 @@ accept follow-ups. Read back the meeting and resume the returned task to verify.
    original CRM links remain available and fields are explicitly unavailable. This utility does
    not discover, authenticate to, fetch from, or write to CRM itself. Follow the connector's own
    approval rules for external operations. Never claim a live sync from a static dashboard.
+
+## In a company in Early
+
+A meeting is seen only by the person who saves it and the participants with an Early account, unless it is shared with the whole company.
+The task, its steps, results and outcome summary are always seen by the whole company, so they must not give the meeting away.
+
+1. **First see who does it,** before you ask the user to approve anything. A meeting can only be saved from a step of an AI employee that names one of
+   their workflows for meetings. Read `meeting-workflow`, and look for such an employee with `department` (action `list`) and `list-playbooks`. When summaries are off or
+   nobody has such a workflow, put all of it in one question with the analysis and who will see it: turning on summaries, adding the workflow to
+   <employee>, and saving the meeting. After the yes, do them in that order, and start the task only then, with `contributorId` and `playbookId` on its step.
+2. **Before the plan,** run `meeting-source {sourceKey}`. When it returns a `meeting`, it is saved already: update that one. Put `input` in the
+   step's inputs, exactly as returned, and never the link. Give the task and its brief neutral words, such as "Analyze a meeting": no title, topic,
+   customer, names or link, also not in step notes, the reason for a decision or the outcome summary. If the user's own words for the task tell what
+   the meeting was about, say once why you leave them out.
+3. **Who was in it:** match the attendees with the company's people (`department` with action `list`), and ask when a match isn't certain.
+   Never add someone to the company for this. Their IDs are the `participants`, or `[]` when only the user may see it.
+4. **Leave out `transcript` and `notes`.** They are never saved, so don't paste them in the analysis either; short quotes as evidence are fine. Keep the
+   recording link in `sourceUrl`. When there is none, say that the transcript itself isn't saved.
+5. **Before saving,** run `meeting-access` with these IDs and show the result with the analysis. After the yes, pass the `participants` it returned to `save-meeting`, unchanged, beside `meeting`: "Only you and <name> (<account email>) will see it.
+   <name> has no Early account and won't see it." Always show the account's email: a wrong one would let someone else in. The place is Early, not a file such as `meetings/records.json`.
+6. **The result of the step** is `save-output` with `meetingRef`, without a `link`. It is always called "Meeting analysis", and its file says only that the analysis is saved with the meeting, whatever `content` you pass. So never link that file or mention it: tell the user that the analysis is on the meeting.
+7. **Someone who gets an account later** doesn't see earlier meetings by themselves. To let them in, run `meeting-access` with the meeting's ID and all participants' IDs, ask, and pass the `participants` it returned to `share-meeting`. For any other change leave `participants` out.
+8. **Sharing with the company:** `meeting-access` with `sharedWithCompany: true`, then ask "Share this meeting with everyone in <company>?", and `share-meeting` after a yes. Never suggest it for a meeting on pay, hiring or someone's performance.
+9. **Deleting:** ask "Delete this meeting for good, for everyone who can see it? This can't be undone.", then `delete-meeting`. Only the person who saved it and the company's owner can. The task that analyzed it stays.
+10. **A meeting that the company's owner can't open,** such as one whose people left: only when the owner asks for it, run `meetings-for-owner`. It tells who saved each one and when, and nothing else, so say that you can't
+   see what it is about. Ask the same question as in 9 with those two facts, then run `delete-meeting` with its `meetingId` and `savedAt`.
+
+`repair-meeting` isn't available here. When a meeting isn't found, say that there is none that this user can see, never that it doesn't exist.

@@ -61,7 +61,9 @@ export function outcomeUpdatePreview({ task, args, entry, nameOf }) {
   const { reviewToken: _token, ...request } = args, before = shown(task, nameOf), after = updatedSummary(task, args), latest = entry?.record.revisions.at(-1).id;
   const content = value => value && JSON.stringify([value.tldr, value.summary, value.urls, value.files, value.categoryKey ?? null]);
   requireThat(entry || content(before) !== content(after), 'The outcome of "' + task.title + '" already says this, so there is nothing to update');
-  const state = digest(JSON.stringify([task.id, task.outcome ?? null, task.outcomeUrls ?? null, latest ?? null, entry?.record.currentApprovedRevisionId ?? null]));
+  // Where the files are is no part of what the owner approves, and it can be saved in between.
+  const { folder: _folder, ...outcome } = task.outcome ?? {};
+  const state = digest(JSON.stringify([task.id, task.outcome ? outcome : null, task.outcomeUrls ?? null, latest ?? null, entry?.record.currentApprovedRevisionId ?? null]));
   return { status: 'preview', taskId: task.id, title: task.title, completedAt: task.completedAt ?? null, before, after,
     ...(entry ? { version: { outputId: entry.record.id, title: entry.record.title, replaces: latest, revisionId: 'v' + (entry.record.revisions.length + 1),
       approval: !isWorkingOutput(entry.record, entry.dir[2]) } } : {}),

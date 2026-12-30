@@ -1,9 +1,9 @@
 # Move a company to Early
 
 Moves a company kept in a folder on this computer to Early, for the user's whole team. From then on
-it opens from Early, and the old folder is only for reading. Run it only when the user asks, or says
-yes to an offer to move the company. It never changes the old folder, and it is safe to run again:
-it continues where it stopped.
+it opens from Early. The folder stays where it is: what is in it is only for reading, and the company's
+new outcomes go there too. Run it only when the user asks, or says yes to an offer to move the company.
+The move changes nothing in the folder, and it is safe to run again: it continues where it stopped.
 
 **Words.** Here you may say that a company "moves to Early" and that files stay in "the older folder".
 Otherwise the usual rules hold: never show an ID, a token, a key or an operation's name, and never
@@ -21,9 +21,9 @@ Use the company the user named or this conversation works in. Otherwise run `com
 use it; with several, ask which one to move. With none, say that there is no company on this computer
 to move, and stop.
 
-- `workspace` returns `continuesIn`, or `migrate-preview` returns `alreadyInEarly`: say "<name> is
-  already in Early.", work in the folder `continuesIn` names from now on, and stop.
-  When that folder no longer exists, say "<name> is in Early, but its folder on this computer is gone. Open it from Early again?"
+- `workspace` returns `continuesInEarly` or `continuesIn`, or `migrate-preview` returns `alreadyInEarly`: say "<name> is
+  already in Early.", work in it from now on, and stop: select it with `workspace-use`, by the ID in `continuesInEarly`
+  as `--company-id` without a `--workspace`, or in the folder `continuesIn` names. When that folder no longer exists, say "<name> is in Early, but its folder on this computer is gone. Open it from Early again?"
   and after a yes follow this file from step 4.
 - When `whoami` is not available or fails, sign in with steps 1–4 of
   [Connect to your Early account](early-account.md), then continue here.
@@ -38,7 +38,7 @@ Run `migrate-preview`, and read `get_company` with `ifExists: true` and, for a l
 | What you find | What to do |
 | --- | --- |
 | Linked, and its company was deleted | "<name> was deleted for your team, so it can't be moved. The folder on this computer keeps working." Stop |
-| The team has a company | Read **You already have a company** below. Nothing moves |
+| The team has a company | It can be the one that this move made before it stopped, so say nothing yet: run `migrate-start` with the signed-in email as `account`. With `startedHere: true`, continue the move as said below this table. Otherwise read **You already have a company** below: nothing moves |
 | Linked, and its company is archived | Ask **Create it**, with `archived: true` in `migrate-start`, whoever owned that company |
 | Linked to any other company | "The company this folder belongs to isn't available to your account." Offer to move it as a new company. After a yes to that, go on as if it were not linked, with `asNew: true` |
 | Not linked, and the team has no company | Ask **Create it** |
@@ -65,7 +65,9 @@ Go to step 4 without the question; once its call answers `resumed`, say "Continu
 
 Show, in a few lines and by name: what moves (AI employees, departments, workflows, tasks and
 outcomes, with their numbers), what stays in the older folder (outcome files, meetings and knowledge files; leave this out when it has none), and
-each record in `refused` or `partly` with its reason. Then ask one question and stop.
+each record in `refused` or `partly` with its reason; for a department's separate teams, say that the department stays and its teams become one.
+Then say, always: "Before the move, everyone who uses this folder has to update TeamEarly. After it, they open <name> from Early. What someone still
+saves with an older TeamEarly stays in the folder and never reaches the team." Then ask one question and stop.
 **Create it**: "Move <name> to Early? Everyone on your team will see it, and you will own it."
 
 Only a yes in the user's next message counts, also when they said not to ask. On a no, change nothing.
@@ -98,25 +100,25 @@ computer was changed, and that running it again continues it. Never work around 
 ## 5. Open it from Early
 
 1. Make the `finish_migration` call that `migrate-upload` returned.
-2. Run `migrate-open` with the same `token` and `companyId`. Pass `path` only for a folder the user chose, or on Windows for `TeamEarly/<name>`
-   in the actual Documents folder. On `choose`, name what could not come in with the reason and ask "Open <name> without
+2. Run `migrate-open` with the same `token` and `companyId`. It asks for no folder: none is made, and new outcomes go in the company's existing one. On `choose`, name what could not come in with the reason and ask "Open <name> without
    it? It stays in the older folder." Then run it again with `accept: true`.
-3. Work in the returned `workspace` from now on in this conversation: select it with `workspace-use`. New conversations open it by themselves.
-   When `workspace` returns `active.savesInEarly: true` for it, [Work directly in Early](early-direct.md) applies from now on.
-4. Call `begin_download`, run `compare-with-early` in the new workspace with its `token`, and use only its `account`, ignoring the rest: there is
-   nothing to bring in step. When its `person` is null, follow **Who you are** in [Bring the company in step](early-company-sync.md) for the new workspace. When its owner's recorded email is the signed-in one, their yes in step 3 covers it: ask nothing.
+3. Work in it from now on in this conversation: select it with `workspace-use` and the returned `company.id` as `--company-id`, without a `--workspace`.
+   New conversations open it by themselves. [Work directly in Early](early-direct.md) applies from now on.
+4. Follow **Who you are** there. Their yes in step 3 covers it when `sessionHumanId` (from `workspace`) is one of `people` and is the company's owner: link them without asking.
 
 Then say how it went, short: "<name> is in Early now, and this is where you continue." or, when something was
 refused, "<name> is in Early now, except these <number>:" with each name and reason. Give the dashboard
-link. When something stays in the older folder, say once what, give
-the folder's path and ask them to keep it; otherwise say only that the older folder is for reading now. When
-there are teammates, say that they connect their own accounts the next time they sign in.
+link (`webUrl`). Then, in a few short lines:
+
+- Their folder, with its path: nothing in it was changed, new outcomes go there too, and they should keep it. When something is only there, say once what.
+- `outcomesFolder` with `not-connected`: the team can't use the folder for new outcomes yet. Give its reason in plain words, and say that you can try again.
+- Always: "Everyone on the team has to update TeamEarly, sign in and open <name> from Early. Nobody should go on working in the folder."
 
 ## Afterwards
 
-**The older folder** (`previousWorkspace` in `workspace`). Outcome files open by themselves. For meetings and
+**The older folder** (`previousWorkspace` in `workspace`; `earlierCopy` is one that an earlier TeamEarly made, with its own `path` and `companyId`). Outcome files open by themselves. For meetings and
 knowledge files, run the reading operations with that folder as `--workspace` and `previousCompanyId` as `--company-id` (the same one when `workspace` returns none). Never write there: a change is
-refused with `COMPANY_MOVED`. When a command is refused with that code, work in the folder its message names and do it there; tell the
+refused with `COMPANY_MOVED`. When a command is refused with that code, work in the company its message names, by its ID or in its folder, and do it there; tell the
 user only when they asked for the older folder.
 
 **A teammate already moved it.** When `get_company` returns `migratedAt` for a linked workspace whose company has no
@@ -125,4 +127,4 @@ Anything only this computer has is added first." After a yes, follow this file f
 
 **Nobody has the folder anymore.** Only the owner, and only when they ask: "<name> will open from Early without the files that were kept only in
 its folder. Go ahead?" After the yes, call `finish_migration` with the company's `id` as `companyId` and `withoutFolder: true`, then set the
-company up on this computer as step 7's join in [Company in Early](early-company.md) does.
+company up on this computer as **Open it on a new computer** in [Work directly in Early](early-direct.md) says.

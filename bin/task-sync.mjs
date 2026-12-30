@@ -261,6 +261,7 @@ export async function postWithToken(url, token, body, what, fetchImpl = globalTh
       : 'Early did not ' + what + ' (' + response.status + (message ? ': ' + message : '') + ')');
     error.status = response.status;
     if (refused) error.code = refused.code;
+    else if (reply?.error === 'owner_required') error.code = reply.error;
     throw error;
   }
   return reply;

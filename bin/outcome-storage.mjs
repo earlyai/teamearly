@@ -14,6 +14,7 @@ import {knowledgeStorageLabelProblem,normalizedName} from './early-limits.mjs';
 import {driveName,findDrives,realFolder,takesFiles,teamFolder} from './shared-drives.mjs';
 import {keptInEarly} from './backend.mjs';
 import {sharedPathProblem} from './shared-path.mjs';
+import {isMovedPlace,isPrevious,movedGuard,movedPlaceId} from './moved-folder.mjs';
 
 export const configFile=()=>process.env.EARLY_TEAMS_CONFIG || path.join(os.homedir(),'.config','early-teams','config.json');
 const settingsPath=fn=>['knowledge','teams',key(fn),'outcome-storage.json'];
@@ -24,35 +25,54 @@ const identity=(scope,fn,storageId)=>({companyId:scope,functionKey:fn,storageId}
  * The ID a new location's folder is named with: a company opened from Early has a different ID of its own on each
  * computer, so there it is Early's, which all of them know.
  */
-export const companyScope=company=>company.openedFromEarly===true && company.earlyCompanyId ? company.earlyCompanyId : company.id;
+export const companyScope=company=>isFromEarly(company) ? company.earlyCompanyId : company.id;
+const isFromEarly=company=>company.openedFromEarly===true && Boolean(company.earlyCompanyId);
+/** The ID of its own that this company has or had on this computer, and that names the folders made with it: without a working copy, the one from before it moved. */
+const ownId=company=>company.formerId ?? company.id;
 /**
  * The company's own folder, for every department: named with Early's ID, and without the storage's, so that paths on
  * Windows stay short. Its ID file has the storage's. Copies of a company folder are different companies in Early, so
  * nothing else can prove whose it is, and nothing has to.
  */
 const companyMarker=company=>['early-teams',key(company.earlyCompanyId),'storage.json'];
-const isCompanyFolder=(root,company,storageId)=>{
+const isNamed=(root,company,storageId)=>{
   try {return fs.realpathSync(root)===root && json(store(root).load(companyMarker(company)))===json({companyId:company.earlyCompanyId,storageId});} catch {return false;}
 };
+/** Whether this folder is this place's. The one that the company was in before it moved to Early has no ID file until its first new outcome. */
+const isCompanyFolder=(root,company,storageId)=>isNamed(root,company,storageId) || (isMovedPlace(storageId) && isUnnamed(root,companyMarker(company)) && movedPlaceId(root,company,configFile())===storageId);
+const isUnnamed=(root,marker)=>{try {return fs.realpathSync(root)===root && store(root).read(marker,true)===undefined;} catch {return false;}};
 /** The place of outcomes that are only on this computer, of a company without a working copy; see this-computer.mjs. No record ever names it. */
 export const THIS_COMPUTER='this-computer';
 const localMarker=company=>['early-teams',key(company.earlyCompanyId),'this-computer.json'];
-export const isLocalFolder=(root,company)=>{
+const isNamedLocal=(root,company)=>{
   try {return fs.realpathSync(root)===root && json(store(root).load(localMarker(company)))===json({companyId:company.earlyCompanyId});} catch {return false;}
 };
+export const isLocalFolder=(root,company)=>isNamedLocal(root,company) || (isUnnamed(root,localMarker(company)) && isPrevious(root,company,configFile()));
 /** Writes the ID file of such a folder. */
 export function nameLocalFolder(root,company) {
-  if(!isLocalFolder(root,company)) store(root).write(localMarker(company),json({companyId:company.earlyCompanyId}));
+  if(!isNamedLocal(root,company)) store(root).write(localMarker(company),json({companyId:company.earlyCompanyId}));
 }
 /** Whether this company has no folder here, so that its files need places of their own. */
 export const isWithoutFolder=company=>companySettings(configFile(),company.id)!==undefined;
 /** Where an output is: its storage, or this computer's own folder for a result that names none. Undefined for a file in the working copy or, without one, of a task. */
-export const placeIdOf=(company,{dir,record})=>record.storageId ?? (isWithoutFolder(company) && !isWorkingOutput(record,dir[2]) ? THIS_COMPUTER : undefined);
+export const placeIdOf=(company,entry)=>entry.record.storageId ?? (isWithoutFolder(company) && !isWorkingOutput(entry.record,entry.dir[2]) ? movedPlaceOf(company,entry) ?? THIS_COMPUTER : undefined);
+/**
+ * The shared folder that an outcome without a storage was in before the company moved to Early, or undefined for one that was
+ * only kept on a computer since. The folder itself tells; without it here, when the outcome was made.
+ */
+function movedPlaceOf(company,{dir,record}) {
+  const place=companyLocations(company)?.find(({id:storageId})=>isMovedPlace(storageId));
+  // One that is being saved for the first time isn't an older one.
+  if(!place || !record.revisions?.length) return undefined;
+  const settings=readConfig(configFile()),root=settings.outcomeStorage?.[company.id]?.[place.id] ?? settings.companies?.find(entry=>entry.id===company.id)?.previousWorkspace;
+  if(root && fs.existsSync(root)) return store(root).isFile([...dir,'output.json']) ? place.id : undefined;
+  return Date.parse(record.recordMetadata?.createdAt)>=Date.parse(company.movedAt) ? undefined : place.id;
+}
 const UNFINISHED='TeamEarly\'s file in this folder can\'t be read, so the folder probably hasn\'t finished syncing. Try again when it has. Nothing was changed';
 /** The storage that the company's ID file in this folder names, or undefined when it has none. One that isn't whole is never replaced. */
 export function companyFolderId(root,company) {
   const text=store(root).read(companyMarker(company),true);
-  if(text===undefined) return undefined;
+  if(text===undefined) return movedPlaceId(root,company,configFile());
   let storageId;
   try {storageId=key(JSON.parse(text).storageId);} catch {/* As below. */}
   requireThat(storageId && isCompanyFolder(root,company,storageId),UNFINISHED);
@@ -60,7 +80,7 @@ export function companyFolderId(root,company) {
 }
 /** Writes the company's ID file in a folder that has none. */
 export function nameCompanyFolder(root,company,storageId) {
-  if(companyFolderId(root,company)===undefined) store(root).create(companyMarker(company),json({companyId:company.earlyCompanyId,storageId}));
+  if(isUnnamed(root,companyMarker(company))) store(root).create(companyMarker(company),json({companyId:company.earlyCompanyId,storageId}));
   requireThat(companyFolderId(root,company)===storageId,'Someone else chose this folder at the same moment. Nothing was changed; preview and approve again');
 }
 /** The same for a department's new storage. */
@@ -109,10 +129,10 @@ const namedByAnother=(folder,company,fn,storageId,scope)=>folder.dirs(['early-te
 export function storageScope(root,{company,functionKey,storageId,notScope}) {
   const folder=store(root),shared=companyScope(company);
   const matches=scope=>scope!==notScope && isStorage(folder,scope,functionKey,storageId) &&
-    (scope===shared || shared===company.id || !namedByAnother(folder,company,functionKey,storageId,scope));
-  const own=[shared,company.id].find(matches);
+    (scope===shared || !isFromEarly(company) || !namedByAnother(folder,company,functionKey,storageId,scope));
+  const own=[shared,ownId(company)].find(matches);
   if(own) return own;
-  if(shared===company.id) return null;
+  if(!isFromEarly(company)) return null;
   try {
     const saved=folder.load(markerOf(shared,functionKey,storageId)),scope=key(saved.folder);
     return json(saved)===json(pointer(company,functionKey,storageId,scope)) && matches(scope) ? scope : null;
@@ -131,14 +151,14 @@ function isWhole(folder,scope,fn,storageId) {
  * A damaged ID file is written again; one that names another folder never is.
  */
 function nameFolder(root,company,fn,storageId) {
-  const shared=companyScope(company),folder=store(root),file=markerOf(shared,fn,storageId);
-  if(shared===company.id || !isStorage(folder,company.id,fn,storageId) || namedByAnother(folder,company,fn,storageId,company.id)) return;
+  const shared=companyScope(company),own=ownId(company),folder=store(root),file=markerOf(shared,fn,storageId);
+  if(shared===own || !isStorage(folder,own,fn,storageId) || namedByAnother(folder,company,fn,storageId,own)) return;
   if(folder.isFile(file) && isWhole(folder,shared,fn,storageId)) return;
-  folder.write(file,json(pointer(company,fn,storageId,company.id)));
+  folder.write(file,json(pointer(company,fn,storageId,own)));
 }
 /** nameFolder for every location connected on this computer. One that can't be written now is tried at the next refresh. */
 export function nameFolders(data,company) {
-  if(companyScope(company)===company.id) return;
+  if(companyScope(company)===ownId(company)) return;
   const connected=readConfig(configFile()).outcomeStorage?.[company.id] ?? {};
   for(const fn of data.dirs(['knowledge','teams'])) {
     let locations=[];
@@ -157,15 +177,15 @@ function refusal(root,{company,functionKey,storageId,notScope}) {
   let others=[];
   try {others=folder.dirs(['early-teams']).filter(scope=>isStorage(folder,scope,functionKey,storageId));} catch {/* Such as a link, which is never followed. */}
   if(notScope && others.includes(notScope)) return OLDER_FOLDER;
-  if(companyScope(company)!==company.id && others.some(scope=>namedByAnother(folder,company,functionKey,storageId,scope))) return SHARED_BY_COPIES;
-  return others.length && companyScope(company)!==company.id ? 'This folder isn\'t confirmed to be this company\'s. Ask the person who connected it first to update TeamEarly and refresh this company, then try again. If it is still refused, choose a new outcomes folder for the department.'
+  if(isFromEarly(company) && others.some(scope=>namedByAnother(folder,company,functionKey,storageId,scope))) return SHARED_BY_COPIES;
+  return others.length && isFromEarly(company) ? 'This folder isn\'t confirmed to be this company\'s. Ask the person who connected it first to update TeamEarly and refresh this company, then try again. If it is still refused, choose a new outcomes folder for the department.'
     : NO_MATCH;
 }
 /** The ID of the company this one was before it moved to Early as a new one, on the computer that has its older folder. */
 function olderCompanyId(data,company) {
   const previous=previousWorkspaceOf(data.root,company.id);
   if(!previous) return undefined;
-  try {const {id:older}=store(previous).load(['company.json']);return older===company.id ? undefined : older;} catch {return undefined;}
+  try {const {id:older}=store(previous).load(['company.json']);return older===ownId(company) ? undefined : older;} catch {return undefined;}
 }
 /** The company's folder for this storage in `root`: {scope}, or {why} it was refused. */
 function ownFolder(data,root,{company,functionKey,storageId}) {
@@ -185,7 +205,8 @@ export function heldRefusal(data,company,{root,guard,storageId}) {
   if(here && !isWhereTheTeamHasIt(company,here,root)) return 'The team\'s outcomes folder is now '+whereIs(here)+', which isn\'t connected on this computer. These files are kept on this computer until it is.';
   if(place?.kind==='local') return isLocalFolder(root,company) ? undefined : notItsFolder(place.name)+' These files are kept in TeamEarly\'s own folder until it is connected again.';
   // The company's own folder has its ID file right in it; a department's is in the department's part.
-  if(at.length===companyMarker(company).length) return place && at[1]===company.earlyCompanyId && isCompanyFolder(root,company,storageId) ? undefined
+  const isOfCompany=guard===movedGuard(root) || (at.length===companyMarker(company).length && at[1]===company.earlyCompanyId);
+  if(isOfCompany || at.length===companyMarker(company).length) return place && isOfCompany && isCompanyFolder(root,company,storageId) ? undefined
     : notItsFolder(place?.name ?? 'the company\'s outcomes folder')+' These files are kept on this computer.';
   const functionKey=at[2],{scope,why}=ownFolder(data,root,{company,functionKey,storageId});
   if(scope && path.join(root,...markerOf(scope,functionKey,storageId))===guard) return undefined;
@@ -505,7 +526,7 @@ export function configureOutcomeStorage(data,company,org,args,{inEarly,shares=fa
 export function previousWorkspaceOf(root,companyId) {
   try {
     const entry=(readConfig(configFile()).companies??[]).find(item=>item?.id===companyId && typeof item.previousWorkspace==='string');
-    return entry && fs.realpathSync(entry.workspace)===fs.realpathSync(root) && fs.statSync(entry.previousWorkspace).isDirectory() ? entry.previousWorkspace : undefined;
+    return entry && (entry.workspace===root || fs.realpathSync(entry.workspace)===fs.realpathSync(root)) && fs.statSync(entry.previousWorkspace).isDirectory() ? entry.previousWorkspace : undefined;
   } catch {return undefined;}
 }
 /** An outcome's files here, and for a moved company also those that stayed in its older folder, which is only read. */
@@ -519,6 +540,31 @@ function withPreviousFiles(data,entry) {
   };
   return {...data,read:(parts,...rest)=>(olderHas(parts)?older:data).read(parts,...rest),isFile:parts=>data.isFile(parts) || olderHas(parts),
     location:parts=>pathToFileURL(path.join(olderHas(parts)?previous:data.root,...parts)).href};
+}
+/** The folder that the company was in, for a teammate who connected it as the company's folder. */
+function movedRoot(company) {
+  const connected=readConfig(configFile()).outcomeStorage?.[company.id] ?? {};
+  return Object.entries(connected).find(([storageId,root])=>typeof root==='string' && isMovedPlace(storageId) && isCompanyFolder(root,company,storageId))?.[1];
+}
+/** The working copy that an earlier build made, which is only read now; see earlier-copy.mjs. */
+const copyOf=company=>readConfig(configFile()).companies?.find(entry=>entry.id===company.id)?.earlierCopy?.path;
+/**
+ * The same without a working copy: `open` gives the place of its files now, and those that are not there stayed in the older
+ * folder, or in the working copy that an earlier build made. An outcome that has none there is only in that place, and where that can't be used here, only the older files open.
+ */
+function withOlderFolder(data,company,entry,open) {
+  const folders=[copyOf(company),previousWorkspaceOf(data.root,company.id) ?? movedRoot(company)].filter(Boolean),at=parts=>entry.dir.every((part,index)=>parts[index]===part);
+  const olderFolder=parts=>at(parts) ? folders.find(folder=>{try {return store(folder).isFile(parts);} catch {return false;}}) : undefined,isOlder=parts=>olderFolder(parts)!==undefined;
+  if(!(entry.record.revisions ?? []).some(revision=>isOlder([...entry.dir,'revisions',revision.id+'.md']))) return open();
+  let own;
+  try {own=open();} catch(error) {
+    if(error.code!=='OUTCOME_STORAGE_UNAVAILABLE') throw error;
+    const away=()=>{throw error;};
+    own={missing:error.message,older:true,isFile:()=>false,read:(_parts,optional)=>optional ? undefined : away(),create:away,write:away,remove:away,location:away};
+  }
+  const olderHas=parts=>!own.isFile(parts) && isOlder(parts);
+  return {...own,isFile:parts=>own.isFile(parts) || olderHas(parts),read:(parts,...rest)=>(olderHas(parts) ? store(olderFolder(parts)) : own).read(parts,...rest),
+    location:parts=>olderHas(parts) ? pathToFileURL(path.join(olderFolder(parts),...parts)).href : own.location(parts)};
 }
 /**
  * An outcome in a department's own storage, for a company that moved to Early as a new one: the storage is still
@@ -538,14 +584,15 @@ const notConnected=place=>Object.assign(new Error('Shared outcomes folder unavai
 
 const unavailableHere=message=>Object.assign(new Error(message),{code:'OUTCOME_STORAGE_UNAVAILABLE'});
 const ONLY_THERE='This outcome is only on the computer where it was saved, so its files can\'t be opened here.';
+const ONLY_IN_OLDER='This outcome is in the folder the company had before it moved to Early, or only on the computer where it was saved, so its files can\'t be opened here.';
 const ONLY_IN_TASK='This was a working file of a task. Those stay on the computer that made them, and only until the task is closed.';
 
 /** Where an output's files are. `taskId` is the task that a new version is saved for. A file that isn't there is `missing`, where only that says why. */
 export function outputContentStore(data,entry,taskId) {
   const company=data.load(['company.json']),storageId=placeIdOf(company,entry);
-  if(!storageId) return isWithoutFolder(company) ? temporaryContentStore(entry,company,taskId) : withPreviousFiles(data,entry);
+  if(!storageId) return isWithoutFolder(company) ? withOlderFolder(data,company,entry,()=>temporaryContentStore(entry,company,taskId)) : withPreviousFiles(data,entry);
   const companyId=company.id,fn=entry.dir[1],place=companyPlace(company,storageId);
-  if(place) return companyContentStore(entry,company,place);
+  if(place) return place.kind==='local' || (isMovedPlace(place.id) && isWithoutFolder(company)) ? withOlderFolder(data,company,entry,()=>companyContentStore(entry,company,place)) : companyContentStore(entry,company,place);
   const settings=outcomeStorageSettings(data,fn);
   const location=settings.locations.find(v=>v.id===storageId);
   const older=()=>storedForPrevious(data,entry);
@@ -578,15 +625,23 @@ export function outputContentStore(data,entry,taskId) {
 function companyContentStore(entry,company,place) {
   const root=readConfig(configFile()).outcomeStorage?.[company.id]?.[place.id],scope=company.earlyCompanyId;
   if(place.kind==='local') {
-    const away=()=>unavailableHere(typeof root==='string' ? 'The folder for outcomes on this computer, '+root+', isn\'t there now.' : ONLY_THERE);
+    const away=()=>unavailableHere(typeof root==='string' ? 'The folder for outcomes on this computer, '+root+', isn\'t there now.' : company.movedFromFolder ? ONLY_IN_OLDER : ONLY_THERE);
     if(typeof root!=='string' || !isLocalFolder(root,company)) throw away();
-    guardFolder(root,path.join(root,...localMarker(company)),place.id);
-    return {...contentStore(entry,{root,scope,target:store(root),base:outputsBase('local',scope,entry.dir[1]),unavailable:away}),ofCompany:true,missing:'These files aren\'t in the folder for outcomes on this computer. They are only on the computer where the outcome was saved, or in the folder that was used then.'};
+    const open=options=>namedFirst(root,localMarker(company),{companyId:scope},place.id,options);
+    return {...contentStore(entry,{root,scope,target:open(),base:outputsBase('local',scope,entry.dir[1]),unavailable:away}),ofCompany:true,open,moved:isPrevious(root,company,configFile()),missing:'These files aren\'t in the folder for outcomes on this computer. They are only on the computer where the outcome was saved, or in the folder that was used then.'};
   }
   const unavailable=()=>notConnected(place);
   if(typeof root!=='string' || !isCompanyFolder(root,company,place.id)) throw unavailable();
-  guardFolder(root,path.join(root,...companyMarker(company)),place.id);
-  return {...contentStore(entry,{root,scope,target:store(root),base:outputsBase('company',scope,entry.dir[1]),unavailable}),ofCompany:true};
+  const open=options=>namedFirst(root,companyMarker(company),{companyId:scope,storageId:place.id},place.id,options);
+  return {...contentStore(entry,{root,scope,target:open(),base:outputsBase('company',scope,entry.dir[1]),unavailable}),ofCompany:true,open,moved:isMovedPlace(place.id)};
+}
+/** The company's folder, which gets its ID file with the first file that is added, when it is the one that the company was in before it moved to Early. */
+function namedFirst(root,marker,content,storageId,options) {
+  const target=store(root,options),file=path.join(root,...marker);
+  if(target.isFile(marker)) {guardFolder(root,file,storageId);return target;}
+  guardFolder(root,movedGuard(root),storageId);
+  const adding=add=>(...args)=>{if(!target.isFile(marker)) target.create(marker,json(content));return add(...args);};
+  return {...target,create:adding(target.create),write:adding(target.write)};
 }
 /** A working result of a company without a working copy: each version is in the temporary folder of the task that made it. */
 function temporaryContentStore(entry,company,taskId) {

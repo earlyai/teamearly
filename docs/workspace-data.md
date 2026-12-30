@@ -727,6 +727,7 @@ Company workspace/
 User-local config.json
   outcomeStorage[companyId][storageId] -> local folder
 placements/<companyId>/<outputId>.json   # beside config.json: an approved version this computer still has to place
+outcome-folders/<companyId>/<outputId>.json   # beside config.json: a placed outcome whose task may not name its folder yet
 
 Separate folder/
   early-teams/<companyId>/<department>/outcomes/<storageId>/storage.json
@@ -746,6 +747,17 @@ summing it up, proposed by the agent) or else the title's first 3 words ( Pascal
 outcome approved before Outcomes existed gets a name on its first placement (a title with no
 English words falls back to its group), with `-2` added when it is taken. File names drop the `vN-` prefix and the
 report is named `<Name>.md`; links between the revision's own files are rewritten to the new names.
+
+A finished task with an approved summary names the folder its files are in, for people who look for
+them: `outcome.folder` in `task.json`, such as `Marketing/content/LaunchPlan`. It starts with the
+department and never has the `Outcomes` level, a full path, a storage ID or a drive. It is NFC, with `/`, and
+Early must accept it: any other value is left out, as one bad value makes Early refuse the whole save.
+It is there only when the folder's `outcome.json` has every file the outcome names, and not for an outcome
+that is only a link, or whose files are in a department storage folder or in the older place. A computer that can't
+find the folder keeps the saved one while the result and its file names are the same. Placement runs after
+the save, so when the folder is new or another one, the command saves the task once more, without
+activity. What fails there never fails the command, and the next command that places outcomes tries again.
+`outcomeHistory` has no folder, and older finished tasks get none until they are saved again.
 
 In a company opened from Early, an outcome in a department storage folder is placed only by the
 computer that approved it, or by one that approves the approved version again. Other computers never

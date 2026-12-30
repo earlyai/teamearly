@@ -9,6 +9,7 @@ import {driveName,findDrives,locateShared,OWN_FOLDER,realFolder,sharedAt,takesFi
 import {below} from './shared-path.mjs';
 import {json,readConfig,replaceFile,requireThat} from './store.mjs';
 import {connectLocal,suggestLocal} from './this-computer.mjs';
+import {isMovedPlace,isOldRecord,isPrevious} from './moved-folder.mjs';
 
 const real=folder=>{try {return fs.realpathSync(folder);} catch {return undefined;}};
 /** The same for what a user typed: macOS finds a folder with other capitals too, and only its own name is remembered. */
@@ -251,6 +252,8 @@ export function foldersToConnect(data,company,org,contributorIds,outputs) {
   } catch {return {};}
 }
 
+/** Whether this is the folder that the company was in before it moved to Early. */
+const isMoved=(company,place,root)=>isMovedPlace(place.id) || isPrevious(root,company,configFile());
 /**
  * A brand or other knowledge file in the company folder, by its path there: the one the team shares, or else the one on this
  * computer. Only a file that is really in it, and none of TeamEarly's own.
@@ -260,10 +263,10 @@ export function readCompanyFile(data,parts) {
   requireThat(place,'This company has no company folder');
   const {state,root}=connection(data,company,place);
   requireThat(state==='connected',(place.kind==='local' ? 'The company folder' : 'The company folder, '+place.name+',')+' isn\'t connected on this computer');
-  const name=parts.join('/'),isOwn=item=>item.toLowerCase()===OWN_FOLDER;
-  requireThat(parts.length && parts.every(part=>part && !part.startsWith('.') && !/[\\:]/.test(part)) && !isOwn(parts[0]),'Name a file in the company folder by its path there');
+  const name=parts.join('/'),isOwn=item=>item.toLowerCase()===OWN_FOLDER,isOld=at=>isMoved(company,place,root) && isOldRecord(at);
+  requireThat(parts.length && parts.every(part=>part && !part.startsWith('.') && !/[\\:]/.test(part)) && !isOwn(parts[0]) && !isOld(parts),'Name a file in the company folder by its path there');
   const file=path.join(root,...parts),found=real(file),inside=found && below(found,root);
-  requireThat(inside && fs.lstatSync(file).isFile() && !isOwn(inside.split(path.sep)[0]),'There is no file "'+name+'" in the company folder');
+  requireThat(inside && fs.lstatSync(file).isFile() && !isOwn(inside.split(path.sep)[0]) && !isOld(inside.split(path.sep)),'There is no file "'+name+'" in the company folder');
   return fs.readFileSync(found,'utf8');
 }
 

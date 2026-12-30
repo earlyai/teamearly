@@ -11,6 +11,7 @@ import { changeSettings, companyIdAt, companySettings, companyWithoutFolder, ren
 import { holdInMemory, inMemory, keepInMemory, onlyLoaded, requireLoaded, sealMemory, stillWanted } from './memory.mjs';
 import { bringInBriefs, bringInLocations, bringInMeetingSettings, bringInTeam, bringInWork, companyFields, compare } from './migrate-open.mjs';
 import { idOf, saveMigration } from './migrate-upload.mjs';
+import { bringInMeetings, USES_MEETINGS } from './meetings.mjs';
 import { DOWNLOAD_MAX, localOutput } from './output-sync.mjs';
 import { copyFile, TEAM_KINDS } from './refresh.mjs';
 import { json, readConfig, requireThat, store } from './store.mjs';
@@ -28,7 +29,7 @@ const MOST_PARTS = 20;
 const RECORDS = {
   task: ['tasks', item => item.task], output: ['outputs', item => item.output], 'department-brief': ['departmentBriefs', item => item.department],
   'employee-document': ['documents', item => [item.employee, item.kind, item.key].filter(Boolean).join('/')], 'employee-photo': ['photos', item => item.employee],
-  'employee-change': ['employeeChanges', item => item.change]
+  'employee-change': ['employeeChanges', item => item.change], meeting: ['meetings', item => item.meeting]
 };
 const TEAM_LISTS = ['company', 'departments', 'departmentHeads', 'seats', 'people', 'employees', 'employeeWork'];
 const TEAM_PARTS = ['company', 'department', 'department-head', 'person', 'employee', 'seat'].map(kind => ({ kind }));
@@ -38,12 +39,13 @@ const TEXT_KINDS = ['employee-document', 'employee-photo', 'employee-change'], M
 const MOST_LISTED = 10;
 /** The lists that come with a part, besides its rows. */
 const PART_LISTS = { 'company-brief': 'companyBrief', 'meeting-settings': 'meetingSettings', 'task-index': 'taskIndex' };
-const LOADS = { employeeTexts: 'employee-texts', tasks: 'task', outputs: 'output', departmentBriefs: 'department-brief', companyBrief: 'company-brief', meetingSettings: 'meeting-settings' };
-const EVERYTHING = Object.values(LOADS).map(kind => ({ kind }));
+const LOADS = { employeeTexts: 'employee-texts', tasks: 'task', outputs: 'output', departmentBriefs: 'department-brief', companyBrief: 'company-brief', meetingSettings: 'meeting-settings', meetings: 'meeting' };
+/** Without the meetings: only a command that is about them asks for them. */
+const EVERYTHING = Object.values(LOADS).filter(kind => kind !== 'meeting').map(kind => ({ kind }));
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;
 /** What a command most likely needs, by its input: a wrong guess costs little, and a missing one only another request. */
-export function firstGuess(command, { taskId, outputId, scope, functionKey, outputKind, hireId, contributorId, draftedBy, steps } = {}) {
+export function firstGuess(command, { taskId, outputId, scope, functionKey, outputKind, hireId, contributorId, draftedBy, steps, savedAt } = {}) {
   const is = value => typeof value === 'string' && ID.test(value), parts = [];
   if (is(taskId)) parts.push({ kind: 'task', id: taskId }, { kind: 'output', where: { task: taskId } });
   if (is(outputId)) parts.push({ kind: 'output', id: outputId }, { kind: 'task', where: { output: outputId } });
@@ -52,6 +54,8 @@ export function firstGuess(command, { taskId, outputId, scope, functionKey, outp
   if (scope === 'company') parts.push({ kind: 'company-brief' });
   if (scope === 'department' && is(functionKey)) parts.push({ kind: 'department-brief', id: functionKey });
   if (command === 'save-output' && !outputId && outputKind === 'deliverable' && is(functionKey)) parts.push({ kind: 'outcome-names', department: functionKey });
+  if (USES_MEETINGS.has(command)) parts.push({ kind: 'meeting' });
+  if (command === 'meetings-for-owner' || (command === 'delete-meeting' && savedAt !== undefined)) parts.push({ kind: 'owner-meetings' });
   if (['list-tasks', 'find-task'].includes(command)) parts.push({ kind: 'task-index' });
   if (command === 'list-tasks') parts.push({ kind: 'task', where: { open: true } }, { kind: 'output', where: { open: true } });
   return parts;
@@ -62,7 +66,7 @@ function partsOf(wanted) {
   return Object.entries(wanted).flatMap(([name, value]) => value === true || value === 'all' ? [{ kind: LOADS[name] }] : (value || []).map(id => ({ kind: LOADS[name], id })));
 }
 /** Parts that are not records of the company in memory, but only tell about them. */
-const LISTED_APART = ['task-index', 'outcome-names'];
+const LISTED_APART = ['task-index', 'outcome-names', 'owner-meetings'];
 /** The lists of what these AI employees have: for each, or for everyone. */
 function textLists(parts) {
   const own = parts.filter(({ kind }) => kind === 'employee-texts');
@@ -88,7 +92,7 @@ function asRequested(parts, records) {
 async function ask(post, parts, names, records) {
   const lists = new Map(), rows = new Map(), got = Object.fromEntries(Object.values(RECORDS).map(([field]) => [field, []]));
   const only = asRequested(parts, records), manifests = inGroups(only, MOST_PARTS).map(some => ({ list: 'manifest', only: some }));
-  let left = { lists: [...names, ...manifests] };
+  let left = { lists: [...names, ...manifests] }, waiting = 0;
   while (Object.values(left).some(items => items.length)) {
     const asked = Object.fromEntries(Object.entries(left).map(([field, items]) => [field, items.slice(0, field === 'lists' ? MOST_PARTS : DOWNLOAD_MAX)]));
     const body = await post('download', { etags: true, ...asked }, 'send the company'), next = {};
@@ -102,9 +106,25 @@ async function ask(post, parts, names, records) {
     for (const field of Object.keys(got)) { got[field].push(...body[field] ?? []); came += body[field]?.length ?? 0; }
     requireThat(came > 0, 'Early returned an unexpected download result');
     for (const field of ['lists', ...Object.keys(got)]) next[field] = [...body.remaining?.[field] ?? [], ...(left[field] ?? []).slice(asked[field]?.length ?? 0)];
-    left = next;
+    // Early has no field for meetings in a request: those that did not fit are asked for as a part of its list.
+    const { meetings: later, ...others } = next;
+    requireThat(!later.length || later.length !== waiting, 'Early returned an unexpected download result');
+    waiting = later.length;
+    left = { ...others, lists: [...others.lists, ...inGroups(later, DOWNLOAD_MAX).map(keys => ({ list: 'manifest', only: [{ kind: 'meeting', keys, records: true }] }))] };
   }
   return { lists, rows, records: got };
+}
+
+/** That a meeting exists, for the company's owner, who may delete it: [{meeting, firstSavedBy, savedAt, etag}], or null for anyone else. */
+async function meetingsForOwner(post) {
+  let body;
+  try { body = await post('download', { lists: ['meetingsForOwner'] }, 'send the list of meetings'); } catch (error) {
+    if (error.code === 'owner_required') return null;
+    throw error;
+  }
+  const { result } = body?.lists?.find(({ list }) => list === 'meetingsForOwner') ?? {};
+  requireThat(Array.isArray(result), 'Early returned an unexpected list of meetings');
+  return result;
 }
 
 /** What this computer remembers of a company that commands hold in memory: the key of its access, and a save that Early has not confirmed yet. Never a record. */
@@ -154,12 +174,13 @@ export function companyInMemory({ root, config, first = [], wanted, runIn }) {
       const { records: { outputs } } = await ask(post, [{ kind: 'output', where: { department, outputKind: 'deliverable' } }], [], true);
       outcomeNames.set(department, outputs.flatMap(({ output, record }) => { try { return [{ id: output, location: JSON.parse(record).location }]; } catch { return []; } }));
     }
+    const ownerMeetings = missing.some(({ kind }) => kind === 'owner-meetings') ? await meetingsForOwner(post) : received?.ownerMeetings;
     // Of someone who was loaded before, the list that came with their texts then is the one that fits them.
     const known = new Set(already.filter(({ kind }) => kind === 'employee-texts').map(({ id }) => id)), now = more.lists.get('employeeDocuments');
     if (now) more.lists.set('employeeDocuments', [...(received?.lists.get('employeeDocuments') ?? []).filter(({ employee }) => known.has(employee)), ...now.filter(({ employee }) => !known.has(employee))]);
     const records = Object.fromEntries(Object.values(RECORDS).map(([field, keyOf]) => [field, new Map([...received?.records[field] ?? [], ...more.records[field].map(item => [keyOf(item), item])])]));
     received = { parts: [...already, ...missing], lists: new Map([...received?.lists ?? [], ...more.lists]), rows: new Map([...received?.rows ?? [], ...more.rows]),
-      records, outcomeNames };
+      records, outcomeNames, ownerMeetings };
     return [...received.rows.values()].every(row => !RECORDS[row.kind] || records[RECORDS[row.kind][0]].get(row.key)?.etag === row.etag);
   };
 
@@ -185,15 +206,16 @@ export function companyInMemory({ root, config, first = [], wanted, runIn }) {
     holdInMemory(root);
     const data = store(root), run = runIn(root, local.id), problems = new Map();
     const bring = { run, lists: given, texts, note: (kind, key, message) => problems.set(idOf({ kind, key }), message) };
-    data.create(['company.json'], json({ ...local, ...companyFields(early, local.earlyCompanyId) }));
+    data.create(['company.json'], json({ ...local, ...companyFields(early, local.earlyCompanyId), ...(local.movedFromFolder && early.migratedAt ? { movedAt: early.migratedAt } : {}) }));
     data.create(['organization', 'organization.json'], json({ ownerId, humans: [], teams: [], positions: [], hires: [] }));
     bringInTeam(bring);
     const org = data.load(['organization', 'organization.json']);
     requireThat(org.humans.some(person => person.id === ownerId), 'The company\'s owner could not be read from Early, so this was stopped. Nothing was changed');
     putPlaces(data);
     for (const bringIn of [bringInWork, bringInBriefs, bringInMeetingSettings, bringInLocations]) bringIn(bring);
+    if (companyId !== undefined && whole('meeting')) bringInMeetings(data, texts.meetings, (id, message) => problems.set(idOf({ kind: 'meeting', key: id }), message));
     putConversations(data);
-    const sealed = { employeeTexts, tasks: has('task'), outputs: has('output'), departmentBriefs: has('department-brief'), companyBrief: whole('company-brief'), meetingSettings: whole('meeting-settings'),
+    const sealed = { employeeTexts, tasks: has('task'), outputs: has('output'), departmentBriefs: has('department-brief'), companyBrief: whole('company-brief'), meetingSettings: whole('meeting-settings'), ...(companyId === undefined ? {} : { meetings: whole('meeting') }),
       found: received.parts.filter(({ where }) => where), outcomeNames: received.outcomeNames, taskIndex: lists.get('taskIndex')?.map(task => ({ ...task, ...conversations[task.id] })), employeeWork: lists.get('employeeWork') };
     // Who is new follows from all tasks, so this has to be known before the records are compared with Early's.
     sealMemory(sealed);
@@ -205,7 +227,7 @@ export function companyInMemory({ root, config, first = [], wanted, runIn }) {
     // Every command reads the team, so it has to be whole. Any other record stops only the commands that need it.
     const refused = differs.find(({ kind, id }) => TEAM_KINDS.has(kind) && problems.has(idOf({ kind, key: id })));
     requireThat(!refused, refused?.name + ' could not be read from Early, so this was stopped. Nothing was changed: ' + refused?.reason);
-    const isHere = { task: id => data.isFile(['work', id, 'task.json']), output: id => localOutput(data, id) !== null,
+    const isHere = { meeting: id => !problems.has(idOf({ kind: 'meeting', key: id })), task: id => data.isFile(['work', id, 'task.json']), output: id => localOutput(data, id) !== null,
       'department-brief': id => run('read-context', { scope: 'department', functionKey: id }).exists === true,
       'company-brief': () => run('read-context', { scope: 'company' }).exists === true, 'meeting-settings': () => data.isFile(['meetings', 'config.json']) };
     sealMemory({ ...sealed, unavailable: onlyLoaded(() => differs.filter(({ kind, id }) => isHere[kind] && !isHere[kind](id))).map(({ kind, id, reason }) => ({ kind, id: id === kind ? undefined : id, reason })) });
@@ -253,8 +275,8 @@ export function companyInMemory({ root, config, first = [], wanted, runIn }) {
       return onlyLoaded(() => {
         const chats = Object.fromEntries(data.dirs(['work']).map(id => [id, pick(at(taskPath(id)), LOCAL_TASK_FIELDS)]).filter(([id, now]) => !sameValue(now, conversations[id] ?? {})));
         const folders = Object.fromEntries(data.load(['organization', 'organization.json']).teams.map(({ functionKey }) => {
-          const { root: chosen = null, briefRoot = null, label } = at(knowledgeFolder(functionKey));
-          return [functionKey, chosen || briefRoot ? { root: chosen, briefRoot, ...(label === undefined ? {} : { label }) } : null];
+          const { root: chosen = null, briefRoot = null, ...kept } = at(knowledgeFolder(functionKey));
+          return [functionKey, chosen || briefRoot ? { root: chosen, briefRoot, ...pick(kept, ['label', 'folder']) } : null];
         }).filter(([functionKey, now]) => !sameValue(now, knowledgeFolders[functionKey] ?? null)));
         return Object.keys(chats).length || Object.keys(folders).length ? { conversations: chats, knowledgeFolders: folders } : undefined;
       });
@@ -272,6 +294,10 @@ export function companyInMemory({ root, config, first = [], wanted, runIn }) {
       const { name } = store(root).load(['company.json']);
       if (name !== local.name) renameSettings(config, companyId, name);
     },
+    /** The Early account of each person who has one. */
+    accounts: () => new Map((received?.lists.get('people') ?? []).filter(({ account }) => account).map(({ person, account }) => [person, account])),
+    /** What Early tells the company's owner of every meeting, or null for anyone else; undefined when it was not asked for. */
+    ownerMeetings: () => received?.ownerMeetings,
     /** Early's list of what was loaded, as it last sent it. */
     rows: () => loaded.rows,
     /** Something is being saved in Early, so what was loaded before may be older than what it has. */
@@ -289,7 +315,7 @@ export function companyInMemory({ root, config, first = [], wanted, runIn }) {
     async more(post, needed) {
       if (wanted || !needed.length) return false;
       rounds += 1;
-      const added = rounds > ROUNDS.most || needed.some(({ kind }) => kind === 'everything') ? EVERYTHING
+      const added = rounds > ROUNDS.most || needed.some(({ kind }) => kind === 'everything') ? [...EVERYTHING, ...needed.filter(({ kind }) => kind === 'meeting')]
         : rounds > ROUNDS.some ? needed.map(part => LISTED_APART.includes(part.kind) ? part : { kind: part.kind }) : needed;
       const next = [...parts, ...added].filter((part, at, all) => all.findIndex(other => samePart(part, other)) === at);
       if (next.length === parts.length) return false;
@@ -338,7 +364,7 @@ export function requirePlace(root, writes, withoutFolder = false) {
   for (const { file, content, before } of writes) {
     if (content === null || !inMemory(file)) continue;
     const parts = path.relative(root, file).split(path.sep), keeps = KEPT_FILES[parts[0]];
-    if (!keeps || keeps(parts) || (withoutFolder && parts.length === 4 && sameValue(parts, knowledgeFolder(parts[2])))) continue;
+    if (!keeps || keeps(parts) || (withoutFolder && sameValue(parts, ['meetings', 'records.json'])) || (withoutFolder && parts.length === 4 && sameValue(parts, knowledgeFolder(parts[2])))) continue;
     requireThat(parts[0] !== 'outputs', 'The files of this outcome have no place on this computer: choose a folder for the outcomes first. Nothing was saved');
     requireThat(before !== null && store(root).read(parts) === String(content), '"' + parts.join('/') + '" is not kept in Early, so this was stopped. Nothing was saved');
   }

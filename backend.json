@@ -10,7 +10,7 @@
     "production": "https://app.teamearly.ai"
   },
   "startsInEarly": {
-    "production": false
+    "production": true
   },
   "builtIn": true
 }

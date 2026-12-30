@@ -93,7 +93,7 @@ export function findTasks({ args, tasks, outputs, people, personId, timeZone, to
     matches.push({ at, weight: matched.reduce((sum, { by, words }) => sum + WEIGHT[by] * (words ? words.length / asked.length : 1), 0), match: {
       taskId: task.id, title: task.title, status: task.status, ...(finished ? { completedAt: task.completedAt ?? null, finishedOn: finishedOn(task.completedAt, timeZone, today) } : {}),
       owner: ownerId && { id: ownerId, name: names.get(ownerId) ?? null }, canUpdate: personId === null ? null : ownerId === personId,
-      matched, ...(task.outcome?.tldr ? { tldr: task.outcome.tldr } : {}) } });
+      matched, ...(task.outcome?.tldr ? { tldr: task.outcome.tldr } : {}), ...(task.outcome?.folder ? { folder: task.outcome.folder } : {}) } });
   }
 
   matches.sort((a, b) => b.weight - a.weight || (a.match.status === 'completed') - (b.match.status === 'completed') || b.at - a.at);

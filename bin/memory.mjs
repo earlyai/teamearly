@@ -29,7 +29,7 @@ export const inMemory = file => held !== undefined && typeof file === 'string' &
 /**
  * Says what was loaded; from now on, only that can be read. `employeeTexts`, `tasks`, `outputs` and `departmentBriefs` are 'all' or a
  * Set of the IDs that were asked for, also of those Early does not have: these really don't exist. `companyBrief` and `meetingSettings`
- * are true or false. The team is always loaded; `employeeTexts` are what each of its AI employees has: role, workflows, guidance, photo and history. `found` are the searches of which all matches were loaded: [{kind, where}], as
+ * are true or false, and so is `meetings` for those this user may see; it is left out for a company whose meetings are in a folder here. The team is always loaded; `employeeTexts` are what each of its AI employees has: role, workflows, guidance, photo and history. `found` are the searches of which all matches were loaded: [{kind, where}], as
  * looksFor takes them, and `outcomeNames` has what outcomeNames returns, by department. `taskIndex` and `employeeWork` are Early's lists of that name, when they were asked for. `unavailable`
  * lists what Early has and this plugin could not bring in: [{kind, id, reason}].
  */
@@ -91,6 +91,8 @@ export function looksFor(parts, callback) {
   if (errors.length) throw errors[0];
   return looking(new Set(parts.map(({ kind }) => kind)), callback);
 }
+/** These parts, by {kind, id}, without those that Early has and this plugin could not bring in: for what a command can do without. */
+export const readable = parts => parts.filter(({ kind, id }) => !held?.loaded?.unavailable.has(kind + ' ' + id));
 /** Runs `callback` on only what was loaded, as if there were nothing else: for what is compared before and after a change, never for an answer. */
 export const onlyLoaded = callback => held?.loaded ? looking('all', callback) : callback();
 
@@ -126,7 +128,8 @@ const PLACES = new Set(['storage.json', 'outcome-storage.json']);
 const ON_COMPUTER = [['meetings', 'records.json'], ['meetings', 'action-index'], ['meetings', 'action-index.json'], ['knowledge', 'branded-assets']];
 const startsWith = (parts, start) => start.every((part, index) => parts[index] === part);
 
-const TEXTS = { task: 'Task ', output: 'Outcome ', 'department-brief': 'The knowledge of department ', 'company-brief': 'The company knowledge', 'meeting-settings': 'The meeting settings', 'employee-texts': 'The texts of AI employee ' };
+const TEXTS = { task: 'Task ', output: 'Outcome ', 'department-brief': 'The knowledge of department ', 'company-brief': 'The company knowledge', 'meeting-settings': 'The meeting settings', 'employee-texts': 'The texts of AI employee ', meeting: 'The meetings' };
+const WHOLE = { 'company-brief': 'companyBrief', 'meeting-settings': 'meetingSettings', meeting: 'meetings' };
 const NOT_LOADED = ' not loaded from Early, so this was stopped. Nothing was changed';
 
 /** Why this record can't be read, or undefined when it can: {why, wanted}. */
@@ -134,8 +137,8 @@ function whyNotOne(kind, id = '') {
   const { loaded } = held, reason = loaded.unavailable.get(kind + ' ' + id);
   if (reason !== undefined) return { why: TEXTS[kind] + id + ' could not be read from Early: ' + reason };
   if (made.has(id)) return undefined;
-  const of = loaded[FIELDS[kind]], has = of === undefined ? loaded[kind === 'company-brief' ? 'companyBrief' : 'meetingSettings'] : of === 'all' || of.has(id);
-  return has ? undefined : { why: TEXTS[kind] + id + (['meeting-settings', 'employee-texts'].includes(kind) ? ' were' : ' was') + NOT_LOADED, wanted: { kind, ...(id ? { id } : {}) } };
+  const of = loaded[FIELDS[kind]], has = of === undefined ? loaded[WHOLE[kind]] : of === 'all' || of.has(id);
+  return has ? undefined : { why: TEXTS[kind] + id + (['meeting-settings', 'employee-texts', 'meeting'].includes(kind) ? ' were' : ' was') + NOT_LOADED, wanted: { kind, ...(id ? { id } : {}) } };
 }
 
 /** As whyNotOne, for a file, or with `listing` for what is in a folder; `wanted` is the only ID there it is for. */
@@ -150,6 +153,11 @@ function whyNot(parts, listing, wanted) {
     return !listing || found('employee-texts') ? undefined : { why: SEVERAL['employee-texts'] + ' were' + NOT_LOADED, wanted: { kind: 'employee-texts' } };
   }
   if (isMade(parts) || top === 'company.json' || top === 'organization') return undefined;
+  if (loaded.meetings !== undefined && top === 'meetings' && second === 'records.json') {
+    // They are in one file, so one that could not be brought in is missing for all that read it.
+    const missing = [...loaded.unavailable].find(([id]) => id.startsWith('meeting '));
+    return missing ? { why: 'A meeting could not be read from Early: ' + missing[1] } : whyNotOne('meeting');
+  }
   if (ON_COMPUTER.some(start => startsWith(parts, start))) return undefined;
   if (top === 'work') return second !== undefined || wanted !== undefined ? whyNotOne('task', second ?? wanted) : !listing || found('task') ? undefined : { why: SEVERAL.task + ' were' + NOT_LOADED, wanted: { kind: 'task' } };
   if (top === 'outputs') {

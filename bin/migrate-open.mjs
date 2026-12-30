@@ -1,20 +1,25 @@
 // The last step of a move: opening the company from Early in a private folder of its own. The folder is built
 // beside its final place and gets its name only once everything is in it, so a stopped run never leaves half a
 // company. It keeps the company's ID, so what this computer remembers about the company still fits.
-import { createdInEarly } from './backend.mjs';
+import { createdInEarly, worksDirectly } from './backend.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { disk as fs } from './memory.mjs';
+import { disk as fs, holdInMemory, letGo } from './memory.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { assistantSettings } from './assistant-setup.mjs';
 import { withCompanyConfigLock } from './company-registry.mjs';
 import { changeSettings, companyIdAt, companySettings, companyWithoutFolder, placeOf } from './company-settings.mjs';
+import { departmentStorage } from './department-knowledge.mjs';
 import { REMOVED_GUIDANCE_DIGEST } from './employee-history.mjs';
 import { downloadLists, idOf, seatName } from './migrate-upload.mjs';
 import { documentItemKey, DOWNLOAD_MAX } from './output-sync.mjs';
 import { assistantPlaybooks } from './personal-assistant.mjs';
 import { stampRecord } from './record-metadata.mjs';
+import { movedFolderHere } from './moved-folder.mjs';
+import { THIS_COMPUTER, withConnected } from './outcome-storage.mjs';
+import { takesFiles, teamFolder } from './shared-drives.mjs';
 import { absolute, json, readConfig, replaceFile, requireThat, store } from './store.mjs';
+import { LOCAL_TASK_FIELDS } from './task-sync.mjs';
 
 const LISTS = ['manifest', 'company', 'companyBrief', 'meetingSettings', 'departments', 'departmentHeads', 'seats', 'people', 'employees', 'employeeDocuments', 'employeeChanges'];
 /** Where a department keeps its knowledge and outcomes on this computer; Early never has these. */
@@ -197,11 +202,10 @@ export function compare({ lists, records, problems }) {
 }
 
 /** What this computer remembers about the company: where departments keep things, and people's assistant setup. */
-function carrySettings({ from, to, sameCompany, departments, people }) {
-  const source = store(from), target = store(to);
+export function carrySettings({ from, to, sameCompany, departments, people }) {
   if (sameCompany) for (const department of departments) for (const name of DEPARTMENT_SETTINGS) {
-    const parts = ['knowledge', 'teams', department, name], saved = source.read(parts, true);
-    if (saved !== undefined) target.write(parts, saved);
+    const parts = ['knowledge', 'teams', department, name], saved = store(from).read(parts, true);
+    if (saved !== undefined) store(to).write(parts, saved);
   }
   return () => {
     for (const person of people) for (const { id } of assistantPlaybooks.filter(book => book.requiresSetup)) {
@@ -212,14 +216,14 @@ function carrySettings({ from, to, sameCompany, departments, people }) {
 }
 
 /** This computer's list of companies names the new folder, remembers the old one for its files, and keeps the default. */
-function register({ config, company, from, to }) {
+function register({ config, company, from, to, then = settings => settings }) {
   withCompanyConfigLock(config, () => {
     const settings = readConfig(config), same = (a, b) => realPath(a) === realPath(b);
-    const old = (settings.companies ?? []).find(entry => same(entry.workspace, from));
+    const old = (settings.companies ?? []).find(entry => same(entry.workspace, from)) ?? settings.companies?.find(entry => entry.id === company.id);
     const companies = (settings.companies ?? []).filter(entry => entry !== old && entry.id !== company.id);
     companies.push({ id: company.id, name: company.name, workspace: to, ...(old?.humanId ? { humanId: old.humanId } : {}), previousWorkspace: from });
     const wasDefault = settings.defaultWorkspace && same(settings.defaultWorkspace, from);
-    replaceFile(config, json({ ...settings, companies, ...(wasDefault ? { defaultWorkspace: to, defaultCompanyId: company.id } : {}) }));
+    replaceFile(config, json({ ...then(settings), companies, ...(wasDefault ? { defaultWorkspace: to, defaultCompanyId: company.id } : {}) }));
   });
 }
 
@@ -229,7 +233,6 @@ export const companyFields = (early, companyId) => ({ name: early.name, earlyCom
 
 /** Builds the company in `staging` from what Early sent, and returns what is not the same there. `then(org)` runs before that is checked. */
 function build({ staging, company, ownerId, lists, texts, runIn, then = () => {} }) {
-  fs.mkdirSync(staging, { mode: 0o700 });
   const data = store(staging);
   data.create(['company.json'], json(company));
   data.create(['organization', 'organization.json'], json({ ownerId, humans: [], teams: [], positions: [], hires: [] }));
@@ -269,6 +272,12 @@ const plainText = value => typeof value === 'string' ? value.trim().replace(/\s+
 /** Who a signed-in email is among the company's people. */
 const personOf = (people, email) => plainText(email) ? people.find(person => plainText(person.account?.email) === plainText(email)) : undefined;
 
+const named = ({ person, name, title, department }) => ({ person, name, title: title ?? null, department: department ?? null });
+/** Who a signed-in email is: {person}, or {person: null, people} with everyone who has no account yet. */
+const whoIs = (people, me) => ({ person: me ? { person: me.person, name: me.name } : null, ...(me ? {} : { people: people.filter(person => !person.account).map(named) }) });
+/** The same for the company that `post` reaches, as Early has it now. */
+export const signedInAs = async (post, account) => { const people = (await downloadLists(post, ['people'])).get('people'); return whoIs(people, personOf(people, account)); };
+
 /**
  * The company's owner among its people: by their Early account, else by their name. Early may not know either, such as when
  * the owner never connected an account; then it is who created the company, as it is on every other computer that has it.
@@ -286,39 +295,39 @@ export function ownerAmong(people, owner) {
  * `ownerId` is the one the user then named. `account` is the signed-in email: the person it belongs to becomes this computer's
  * person, or `userId` when no account is linked yet. `makeDefault` false or true decides that instead of being the first company.
  * `prepared(workspace, company)` keeps this computer's access for the copy before anyone can use it. With `withoutFolder`, a company
- * that was created in Early gets no folder: only this computer's settings are kept, by its ID; see company-settings.mjs.
+ * that was created in Early, or with the switch one that moved there, gets no folder: only this computer's settings are kept, by its ID; see company-settings.mjs.
  */
 export async function openFromEarly({ companyId, folder, account, ownerId, userId, makeDefault, timeZone, config, runIn, post, forget, prepared, withoutFolder = false }) {
-  const only = withoutFolder ? await downloadLists(post, ['company', 'people']) : undefined, bare = only && createdInEarly(companyId, only.get('people').map(({ person }) => person));
+  const only = withoutFolder ? await downloadLists(post, ['company', 'people']) : undefined, created = only && createdInEarly(companyId, only.get('people').map(({ person }) => person)), bare = only && (created || worksDirectly());
   const { lists, texts } = only && (bare || !only.get('people').length) ? { lists: only } : await downloadCompany(post);
   const early = lists.get('company'), people = lists.get('people');
   requireThat(early?.id === companyId, 'This access is for another company; make the call again');
   requireThat(early.migratedAt, early.name + ' has not moved to Early yet, so it can\'t be opened from there');
   // Creating it stopped before its owner was saved. Only the owner can go on with that.
   if (!people.length) return { status: 'unfinished', company: { name: early.name }, owner: early.owner?.name ?? null, yours: plainText(account) !== '' && plainText(early.owner?.email) === plainText(account) };
-  const named = ({ person, name, title, department }) => ({ person, name, title: title ?? null, department: department ?? null });
   const owner = ownerAmong(people, early.owner) ?? people.find(person => person.person === ownerId);
   requireThat(owner || ownerId === undefined, 'owner must be one of the listed people');
   if (!owner) return { status: 'choose-owner', owner: early.owner?.name ?? null, people: people.map(named) };
   const me = personOf(people, account) ?? people.find(person => person.person === userId);
   /** Lists the company on this computer, once `place` has put it at `workspace`; when another conversation opened it meanwhile, that one stays. */
-  const list = (company, place) => withCompanyConfigLock(config, () => {
+  const list = (company, place, moved) => withCompanyConfigLock(config, () => {
     const meanwhile = alreadyOpen(config, companyId);
     if (meanwhile) return meanwhile;
-    const settings = readConfig(config), first = !settings.companies?.length && !settings.defaultWorkspace, workspace = place();
+    const settings = moved ? withMovedFolder(readConfig(config), companyId, moved) : readConfig(config), first = !settings.companies?.length && !settings.defaultWorkspace, workspace = place();
     prepared(workspace, company);
-    replaceFile(config, json({ ...settings, companies: [...(settings.companies ?? []).filter(entry => entry.id !== company.id), { id: company.id, name: company.name, workspace, ...(me ? { humanId: me.person } : {}) }],
-      ...(makeDefault ?? first ? { defaultWorkspace: workspace, defaultCompanyId: company.id } : {}) }));
+    const old = moved && settings.companies.find(entry => realPath(entry.workspace) === moved.root), humanId = me?.person ?? old?.humanId;
+    const wasDefault = old && settings.defaultWorkspace && realPath(settings.defaultWorkspace) === moved.root;
+    replaceFile(config, json({ ...settings, companies: [...(settings.companies ?? []).filter(entry => entry.id !== company.id && entry !== old), { id: company.id, name: company.name, workspace, ...(humanId ? { humanId } : {}), ...(moved ? { previousWorkspace: moved.root } : {}) }],
+      ...(makeDefault ?? (first || wasDefault) ? { defaultWorkspace: workspace, defaultCompanyId: company.id } : {}) }));
     return undefined;
   });
-  const opened = (company, more) => ({ status: 'opened', company: { id: company.id, name: company.name }, ...more,
-    person: me ? { person: me.person, name: me.name } : null,
-    ...(me ? {} : { people: people.filter(person => !person.account).map(named) }) });
+  const opened = (company, more) => ({ status: 'opened', company: { id: company.id, name: company.name }, ...more, ...whoIs(people, me) });
   if (bare) {
     requireThat(folder === undefined, 'Leave out path: the company is only in Early, so it gets no folder on this computer');
-    changeSettings(config, companyId, now => ({ ...now, name: early.name, ownerId: owner.person, timeZone: early.timeZone ?? timeZone }));
+    const moved = created ? undefined : movedFolderHere(readConfig(config), early);
+    changeSettings(config, companyId, now => ({ ...now, name: early.name, ownerId: owner.person, timeZone: early.timeZone ?? timeZone, ...(created ? {} : { movedFromFolder: true }), ...(moved?.sameCompany ? { formerId: moved.formerId } : {}) }));
     const place = placeOf(config, companyId), company = companyWithoutFolder(config, place);
-    const other = list(company, () => place);
+    const other = list(company, () => place, moved);
     forget();
     return other ?? opened(company);
   }
@@ -331,6 +340,7 @@ export async function openFromEarly({ companyId, folder, account, ownerId, userI
   try {
     const company = stampRecord({ id: 'company_' + randomUUID(), schemaVersion: 2, timeZone, ...companyFields(early, companyId),
       ...(createdInEarly(companyId, people.map(({ person }) => person)) ? { savesDirectly: true } : {}) }, null, early.createdAt ?? new Date().toISOString());
+    fs.mkdirSync(staging, { mode: 0o700 });
     const differs = build({ staging, company, ownerId: owner.person, lists, texts, runIn });
     const other = list(company, () => { fs.renameSync(staging, target); return realPath(target); });
     if (other) fs.rmSync(staging, { recursive: true, force: true });
@@ -342,16 +352,103 @@ export async function openFromEarly({ companyId, folder, account, ownerId, userI
   }
 }
 
+/** What this computer keeps of a company that was in the folder `from`: which conversations worked on its tasks, and where its departments' own knowledge folders are. */
+export function settingsFrom({ from, local, org, sameCompany }) {
+  const data = store(from), read = callback => { try { return callback(); } catch { return undefined; } }; // A damaged file stays there, and its record was named before the move.
+  const conversations = Object.fromEntries(data.dirs(['work']).flatMap(id => {
+    const task = read(() => data.load(['work', id, 'task.json'])), kept = LOCAL_TASK_FIELDS.filter(field => task?.[field] !== undefined);
+    return kept.length ? [[id, Object.fromEntries(kept.map(field => [field, task[field]]))]] : [];
+  }));
+  const knowledgeFolders = Object.fromEntries((sameCompany ? org.teams : []).flatMap(({ functionKey }) => {
+    const { root = null, briefRoot = null, label } = read(() => departmentStorage(data, local.id, functionKey).config) ?? {};
+    return root || briefRoot ? [[functionKey, { root, briefRoot, ...(label === undefined ? {} : { label }), folder: local.id }]] : [];
+  }));
+  return { conversations, knowledgeFolders };
+}
+
+/** The settings of a teammate who has the folder that the company was in: it is connected when it is just where the team has it. */
+export function withMovedFolder(settings, companyId, { root, place, formerId, sameCompany }) {
+  const now = sameCompany ? connectedAs(settings, formerId, companyId) : settings, at = sharedFolder(root);
+  if (at?.path !== place.path || at.drive !== place.drive || now.outcomeStorage?.[companyId]?.[place.id] !== undefined) return now;
+  return withConnected(now, { id: companyId }, [{ id: place.id, root, place, driveRoot: at.driveRoot }]);
+}
+/** The folders for outcomes that are connected here for the company `from`, for the same company under its ID in Early. */
+export function connectedAs(settings, from, to) {
+  const now = { ...settings };
+  for (const name of ['outcomeStorage', 'sharedPlaces', 'driveStarts']) {
+    const was = settings[name]?.[from], known = settings[name]?.[to];
+    if (was) now[name] = { ...settings[name], [to]: Array.isArray(was) ? known ?? was : { ...was, ...known } };
+  }
+  return now;
+}
+
+/** Where the folder that the company was in is in a drive that the team shares: {root, driveRoot, path, drive}, or undefined when it is anywhere else, such as in the user's own area. */
+export function sharedFolder(root) {
+  try {
+    const { status, personal, ...folder } = teamFolder({ root });
+    return status || personal || !takesFiles(folder.root) ? undefined : folder;
+  } catch { return undefined; }
+}
+/** New outcomes go on in the folder that the company was in. One in a shared drive is the whole team's, so Early has to have it first. */
+export function goesOnIn(settings, companyId, from) {
+  const root = realPath(from);
+  if (settings.outcomeStorage?.[companyId]?.[THIS_COMPUTER] !== undefined || sharedFolder(root) || !takesFiles(root)) return settings;
+  return withConnected(settings, { id: companyId }, [{ id: THIS_COMPUTER, root }]);
+}
+
+/** Whether the company that moved from the folder `from` is open here without a copy, also when an earlier build had made one. */
+function isOpenFrom({ config, companyId, from, state }) {
+  const place = placeOf(config, companyId), entry = readConfig(config).companies?.find(({ id, workspace }) => id === companyId && workspace === place), at = movedTo(state);
+  // A run that stopped before it was remembered finishes that first.
+  return Boolean(at && entry && companySettings(config, companyId)) && (at === place || (entry.previousWorkspace !== undefined && realPath(entry.previousWorkspace) === realPath(from)));
+}
+
+/**
+ * Opens the moved company without a working copy: this computer keeps only its settings, by the company's ID in Early, and
+ * where its older folder is, which is only read from now on. The company is built in memory once, so that a record that can't
+ * come in is named before anything changes here. Nothing is written until then, so a stopped run starts over.
+ */
+async function openWithoutFolder({ state, companyId, from, local, org, accept, config, runIn, post, remember }) {
+  const place = placeOf(config, companyId), sameCompany = !state.asNew;
+  const done = more => ({ company: { id: companyId, name: companySettings(config, companyId).name }, previousWorkspace: from, ...more });
+  if (isOpenFrom({ config, companyId, from, state })) return done({ status: 'already-open' });
+
+  const { lists, texts } = await downloadCompany(post), early = lists.get('company');
+  requireThat(early?.id === companyId, 'This access is for another company; start the move again');
+  let differs;
+  holdInMemory(place);
+  try {
+    const company = { id: companyId, schemaVersion: 2, savesDirectly: true, ...companyFields(early, companyId) };
+    differs = build({ staging: place, company, ownerId: org.ownerId, lists, texts, runIn });
+  } finally { letGo(); }
+  if (differs.length && !accept) return { status: 'choose', company: { id: companyId, name: early.name }, differs };
+
+  const own = settingsFrom({ from, local, org, sameCompany });
+  // What was changed here after an earlier run that stopped stays.
+  changeSettings(config, companyId, now => ({ ...now, name: early.name, ownerId: org.ownerId, timeZone: early.timeZone ?? local.timeZone, movedFromFolder: true, ...(sameCompany ? { formerId: local.id } : {}),
+    conversations: { ...own.conversations, ...now.conversations }, knowledgeFolders: { ...own.knowledgeFolders, ...now.knowledgeFolders } }));
+  carrySettings({ from, to: place, sameCompany, departments: [], people: org.humans.map(person => person.id) })();
+  register({ config, company: { id: companyId, name: early.name }, from, to: place, then: settings => goesOnIn(sameCompany ? connectedAs(settings, local.id, companyId) : settings, companyId, from) });
+  remember({ ...state, opening: undefined, movedTo: { workspace: place, at: new Date().toISOString() } });
+  return done({ status: 'opened', differs });
+}
+
 /**
  * Opens the moved company from Early. `runIn(folder)` runs the utility's own operations there. When a record
- * can't come in, nothing is opened until a person accepts it (`accept`): everything stays as it was.
+ * can't come in, nothing is opened until a person accepts it (`accept`): everything stays as it was. With `withoutFolder` it
+ * gets no working copy; see openWithoutFolder.
  */
-export async function openCompany({ state, companyId, folder, from, local, org, accept, config, runIn, post, remember }) {
+export async function openCompany({ state, companyId, folder, from, local, org, accept, config, runIn, post, remember, withoutFolder = false }) {
   requireThat(state.finishedAt && state.earlyCompanyId === companyId, 'Send the company to Early first, with migrate-upload');
   const id = state.asNew ? state.sourceCompanyId : local.id, sameCompany = id === local.id;
   const isOurs = at => { const company = at && companyAt(at); return company?.id === id && company.earlyCompanyId === companyId && company.openedFromEarly === true; };
   const done = (workspace, more) => ({ workspace: realPath(workspace), previousWorkspace: from, company: { id, name: companyAt(workspace).name }, ...more });
-  if (isOurs(movedTo(state))) return done(movedTo(state), { status: 'already-open' });
+  if (!(withoutFolder && isOpenFrom({ config, companyId, from, state })) && isOurs(movedTo(state))) return done(movedTo(state), { status: 'already-open' });
+
+  if (withoutFolder) {
+    requireThat(folder === undefined, 'Leave out path: the company is only in Early now, so it gets no folder on this computer');
+    return openWithoutFolder({ state, companyId, from, local, org, accept, config, runIn, post, remember });
+  }
 
   const settle = target => {
     const people = org.humans.map(person => person.id);
@@ -378,6 +475,7 @@ export async function openCompany({ state, companyId, folder, from, local, org, 
   try {
     const { earlyCompanyId: _link, onlyHere: _choice, ...kept } = local;
     const company = { ...kept, id, schemaVersion: Math.max(2, local.schemaVersion), ...companyFields(early, companyId) };
+    fs.mkdirSync(staging, { mode: 0o700 });
     const differs = build({ staging, company, ownerId: org.ownerId, lists, texts, runIn,
       then: now => carrySettings({ from, to: staging, sameCompany, departments: now.teams.map(item => item.functionKey), people: [] }) });
     if (differs.length && !accept) {

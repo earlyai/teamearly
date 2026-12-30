@@ -7,7 +7,7 @@ the parts named here. Skip every step elsewhere that also saves, sends, uploads,
 (such as "also save it there, as in step 9"): each command below does all of it. Never call a `save_*` tool, a `begin_*_upload` tool or `begin_download` for company records.
 
 **Words.** To the user there is one company. Never mention a refresh, a sync, a copy, a token, access, a folder it is read from or an
-operation's name, and never show an ID. Say "saved" only when the command succeeded.
+operation's name, and never show an ID. Say "saved" only when the command succeeded. One folder may be told: an outcome's own `folder`, as **A result's files** below says.
 
 ## Without a folder here
 
@@ -19,9 +19,12 @@ When `active` has no `path`, this computer has nothing of the company but its se
   result with `save-output`. Never link that folder or say where it is; only files in `filesOnThisComputer` are linked. When a result has `temporaryFiles`, do what its `next` says.
 - **A result kept on the task goes away with it.** When the user keeps one there, and again in the question that would complete the task, say "Its file is removed when the task is completed." and offer
   to add it to Outcomes instead. Never let them learn it afterwards.
+- **Files of a task that was never finished** are removed after 30 days without use. When a result has `temporaryFiles.toSummarize`, first finish what the user asked. Then, for each task there and without
+  asking, read its `outputs` with `show-output` and save what they say with `save-automatic-summary`, without opening the task: the main findings, numbers, decisions and what
+  is still open, never the whole text. Only once it returned `saved: true`, tell the user in one sentence: "<task> had no activity for 30 days, so I saved a short summary of its file on the task and removed the
+  file." Leave the removal out unless `filesRemoved` is true. When `saved` is false, follow `next` if there is one (a task with a private meeting gets no summary); otherwise the task already has a summary: say nothing. This summary is not the outcome summary, so never call it approved. When someone asks for a removed file, answer from `task.automaticSummary` (`resume-task`) and say that it is a summary.
 - **Brand and other knowledge files** are in the company folder. To use a Markdown file there, name it in `contextNeeded` as `company-folder/<its path in that folder>`.
-- **Meetings can't be saved yet** (`savesMeetings: false`). When the user asks for a meeting analysis, say so before you start: "I can analyze this meeting, but I can't save it in <company> yet, so it stays in this conversation."
-  Analyze it when they want that. Never save it another way, also not as an outcome, unless they ask for exactly that.
+- **Meetings** are kept in Early, and only the people who were in one see it. The task is seen by the whole company, so follow **In a company in Early** in [Meeting analysis](meeting-analysis.md) before you plan it.
 
 ## Before company work
 
@@ -32,7 +35,7 @@ comes back after a long break or says that a teammate changed something:
 2. Make that call with exactly its `arguments`. It answers with a `token` that works for an hour, for every command here. Pass it as **Early's single-use tokens** in the main skill says.
 3. Run `refresh-from-early` again with `{"token": "…"}`.
 
-Do this quietly. Go by the result:
+Do this quietly. When it returns `continuesInEarly`, follow **A folder from an earlier TeamEarly** below too. Go by the result:
 
 | Result | What to do |
 | --- | --- |
@@ -47,6 +50,18 @@ Do this quietly. Go by the result:
 | `earlier` with `files-added` | The files that waited are in their folder now. Say so once when the user was told that they waited |
 | `earlier`, `listing` with `unknown` | Name it once and say that Early didn't answer, so you'll check it again. Never say that it was or was not saved |
 | `listing` with `replaced` | Say once that a teammate has since chosen the opposite for <name>, so theirs stays, and that you can change it back |
+
+**A folder from an earlier TeamEarly.** `continuesInEarly` says that this company no longer uses the folder it had on this computer: everything in it that Early keeps is there now. From now on in this
+conversation, select the company with `workspace-use` and that ID as `--company-id`, without a `--workspace`, and never write in `earlierCopy.path`. First finish what the user asked. Then say it once:
+
+- `onlyThere` is `{}`: "<name> no longer needs the folder <path>. Everything in it is in Early. Remove it?" Leave out earlier versions of the company's knowledge only when there are none; otherwise add "except earlier versions of its knowledge". Only after a yes to that,
+  run `remove-earlier-copy` with `--confirm`. On a no, keep it and don't ask again in this conversation. When it is refused, say why in plain words and that nothing was removed.
+- `onlyThere` with `problem`: "<name> no longer uses the folder <path>. I couldn't check whether something is only there, so keep it for now."
+- Otherwise: "<name> no longer uses the folder <path>, but keep it: <what is only there> are only there." Name them by kind, such as "2 meetings and 3 outcome files". They still open from there, as **The older folder** in
+  [Move a company to Early](migrate.md) says. Never offer to remove it, and never delete or move anything in it yourself.
+- `outcomesFolder` with `not-connected`: say that the team can't use the company's folder for new outcomes yet, with its reason.
+
+When the user asks later whether a folder can go, `workspace` returns `active.earlierCopy`: run `remove-earlier-copy` without `--confirm`, which only checks, and ask the same question.
 
 **Signed out, or Early doesn't answer.** Without a folder here, a command returns only the company's name: say "I can't open <company> until you're signed in to Early." and offer sign-in, or, when Early doesn't answer,
 that it can be tried again in a moment. Never answer from memory of an earlier conversation. With a folder, reading still works: answer from what is here, and say once that it may not be the latest. Nothing can be saved: say
@@ -90,6 +105,8 @@ When the summary in the task is no longer the one you drafted from, show the new
 
 **A result's files.** With `active.webUrl`, Early gets the task, its summary and the names of its files, not the files. "Saved for the whole team" never covers them:
 link those in `filesOnThisComputer` and say that they are on this computer. One that is `unavailable` is not on this computer: say so.
+When someone asks where a finished result is and its files are not here, tell them its `folder` (in `find-task`, and in `task.outcome` of `resume-task`), such as "in Marketing/website/PricingPage, in the outcomes folder".
+Tell only that, exactly as it is: never a full path, a storage ID or which drive it is in. Without a `folder`, say that its place isn't known; never work one out.
 
 **Storage.** A preview of where a department keeps its knowledge or outcomes may return `inEarly`: the place the team uses now. When it differs from
 the new one, name both and say that this changes it for the whole team, in the same question. When it returns `leaves`, say that in the question too.
@@ -128,10 +145,13 @@ After steps 1–4 of [Connect to your Early account](early-account.md), ask noth
 
 1. Bring in the Talent pool, as **Talent pool** in [Bring the company in step](early-company-sync.md) says.
 2. Refresh, as above.
-3. Call `begin_download`, run `compare-with-early` with its token and use only its `account`, for **Who you are** in [Bring the company in step](early-company-sync.md). Leave out
-   link-owner; the company's owner is the `owner` from `get_company`.
+3. Follow **Who you are** below. The company's owner is the `owner` from `get_company`; never run link-owner.
 
 Then say who is signed in and that <company> is ready.
+
+**Who you are.** Run `refresh-from-early` with `{"account":"<the email from whoami>"}`. When `you.person` is not null, that is the user: ask nothing. Otherwise, when `sessionHumanId` from
+`workspace` is one of `you.people`, ask "Are you <their name>? Your account (<email>) will be recorded as theirs."; when it isn't, ask as **Who they are** in step 4 above, and add someone new as it says.
+Only a clear answer to this question counts. Then call `link_person` with that person's ID, and run `company` `join` as step 4 says. When they don't say, leave it.
 
 **Not this person.** Follow step 12 of [Save approved changes to Early](early-company-saves.md), without link-owner.
 

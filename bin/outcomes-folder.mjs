@@ -9,11 +9,12 @@ import {keptInEarly} from './backend.mjs';
 import {digest,json,key,readConfig,requireThat,staging,store} from './store.mjs';
 import {shownFolder} from './this-computer.mjs';
 import {configFile,OLDER_FOLDER,outputContentStore,placeIdOf,storagePlace,THIS_COMPUTER} from './outcome-storage.mjs';
-import {forgetPlacement,placedByApprover,rememberPlacement,toPlace,waitingToPlace} from './placements.mjs';
+import {forgetPlacement,placedByApprover,rememberFolder,rememberPlacement,toPlace,waitingToPlace} from './placements.mjs';
 import {destination} from './outcome-connect.mjs';
 import {isWorkingOutput} from './output-kind.mjs';
 import {departments} from './organization.mjs';
 import {departmentFolderName,driveName,OWN_FOLDER} from './shared-drives.mjs';
+import {isMovedPlace,isPrevious} from './moved-folder.mjs';
 
 const FORMAT='early-teams-outcome';
 const README='# Outcomes\n\nEach folder here holds the current approved version of one outcome. Its `outcome.json` says\n'+
@@ -90,11 +91,11 @@ function validLocation(location) {
   } catch {return false;}
 }
 
-/** The name of a department's folder in the company folder. */
-function departmentFolder(data,fn) {
+/** The name of a department's folder in the company folder; `moved` when that is the folder the company was in before it moved to Early. */
+function departmentFolder(data,fn,moved) {
   let name=fn;
   try {name=departments(data.load(data.orgPath)).find(department=>department.functionKey===fn)?.name ?? fn;} catch {/* Its key, then. */}
-  return departmentFolderName(name,fn);
+  return departmentFolderName(name,fn,{moved});
 }
 /** Where a new department's outcomes will go, {place} as people see it, before it is there. Undefined for a company that isn't kept in Early. */
 export function defaultFolder(data,company,functionKey,name) {
@@ -102,9 +103,9 @@ export function defaultFolder(data,company,functionKey,name) {
   const {kind,storageId}=destination(data,company,functionKey,'deliverable');
   if(kind!=='company') {
     const root=readConfig(configFile()).outcomeStorage?.[company.id]?.[THIS_COMPUTER];
-    return {place:'only on this computer'+(kind==='private' && root ? ', '+shownFolder(root)+'/'+departmentFolderName(name,functionKey) : '')};
+    return {place:'only on this computer'+(kind==='private' && root ? ', '+shownFolder(root)+'/'+departmentFolderName(name,functionKey,{moved:isPrevious(root,company,configFile())}) : '')};
   }
-  const {path:shared,drive}=storagePlace(data,company,functionKey,storageId),folder=departmentFolderName(name,functionKey);
+  const {path:shared,drive}=storagePlace(data,company,functionKey,storageId),folder=departmentFolderName(name,functionKey,{moved:isMovedPlace(storageId)});
   return {place:shared ? driveName(drive)+', '+shared+'/'+folder : 'the company folder, '+folder};
 }
 /** A folder in the company folder by the name it has there: macOS and Windows find it by other capitals too. */
@@ -124,10 +125,10 @@ export function outcomesTarget(data,entry,companyId) {
   let label='Department storage';
   try {label=storagePlace(data,data.load(['company.json']),fn,storageId)?.label || label;} catch {}
   // Reuses the storage identity check; throws OUTCOME_STORAGE_UNAVAILABLE when it is not connected here.
-  const {root,scope,older,ofCompany}=outputContentStore(data,entry);
+  const {root,scope,older,ofCompany,open,moved}=outputContentStore(data,entry);
   const own={base:[OWN_FOLDER,key(scope),'Outcomes',fn],relative:['Outcomes',fn]};
   if(!ofCompany) return {older,target:store(root),companyId:scope,label,...own};
-  const target=store(root,{places:true}),name=departmentFolder(data,fn),place=folder=>({base:[folder],relative:[folder]});
+  const target=open({places:true}),name=departmentFolder(data,fn,moved),place=folder=>({base:[folder],relative:[folder]});
   return {older,target,companyId:scope,label,...place(nameThere(target,name)),spare:place(nameThere(target,name+' ('+fn+')')),old:own};
 }
 /**
@@ -273,6 +274,8 @@ export function placeOutcomes(data,company,{force}={}) {
     try {
       const placed=placeHere(data,company,entry,assigned,force===entry.record.id);
       if(placed) result[placed.bucket].push(placed.item);
+      // Its finished task still has to say where the files are now.
+      if(placed?.bucket==='placed' && keptInEarly(company)) rememberFolder(configFile(),company.id,entry.record.id);
     } catch(error) {
       result.pending.push({outputId:entry.record.id,title:entry.record.title,revision:entry.revision.id,reason:withoutPaths(error.message)});
     }
@@ -445,6 +448,35 @@ export function outcomePlacement(data,entry,companyId,revision) {
   const {folder:_folder,...shown}=placementHere(data,entry,companyId,revision);
   return shown;
 }
+/** The location of an outcome by its record, or by the folder it has when its record names none. */
+function locationHere(where,entry) {
+  const {location}=entry.record;
+  if(validLocation(location) && location.name) return location;
+  const group=validLocation({group:location?.group}) ? location.group : entry.dir[2];
+  let name;
+  try {name=ownFolder(where,groupSegments(group),entry.record.id);} catch {}
+  return {group,name};
+}
+/**
+ * The folder that has an outcome's files, as Early keeps it: {folder, names}, with the department's folder first and the names
+ * its outcome.json lists. Null when it has none to tell: only a link, or files in TeamEarly's own folder, which nobody
+ * looks in. Undefined when this computer can't tell, such as before they are placed.
+ */
+export function placedFolder(data,entry) {
+  const company=data.load(['company.json']),storageId=placeIdOf(company,entry);
+  if(storageId && storagePlace(data,company,entry.dir[1],storageId)?.kind==='department') return null;
+  let where;
+  try {where=outcomesTarget(data,entry,company.id);}
+  catch(error) {if(error.code==='OUTCOME_STORAGE_UNAVAILABLE') return undefined;throw error;}
+  const location=where.older ? {} : locationHere(where,entry);
+  if(!location.name) return undefined;
+  const groupParts=groupSegments(location.group);
+  const found=findPlaced(where,everyPlace(where),groupParts,location.name,entry.record.id,revisionNumber(entry.record.currentApprovedRevisionId));
+  if(!found) return undefined;
+  const names=(Array.isArray(found.manifest?.files) ? found.manifest.files : []).flatMap(file=>[file?.name,file?.source]).filter(name=>typeof name==='string');
+  if(!names.length || found.base===where.old?.base) return null;
+  return {folder:[found.base.at(-1),...groupParts,location.name].join('/').normalize('NFC'),names};
+}
 /** The same with `folder`, where its files are on this computer. */
 function placementHere(data,entry,companyId,revision) {
   let where;
@@ -459,13 +491,7 @@ function placementHere(data,entry,companyId,revision) {
   }
   const elsewhere=placedElsewhere(data,entry,revision);
   const missing=(where.older ? OLDER_FOLDER : elsewhere) ?? 'Not placed in Outcomes yet.';
-  let {location}=entry.record;
-  if(!validLocation(location) || !location.name) {
-    const group=validLocation({group:location?.group}) ? location.group : entry.dir[2];
-    let name;
-    try {name=ownFolder(where,groupSegments(group),entry.record.id);} catch {}
-    location={group,name};
-  }
+  const location=locationHere(where,entry);
   if(!location.name) return {state:'pending',reason:missing};
   const groupParts=groupSegments(location.group);
   const found=findPlaced(where,everyPlace(where),groupParts,location.name,entry.record.id,revisionNumber(revision.id));

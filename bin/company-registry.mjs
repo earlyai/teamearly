@@ -85,7 +85,7 @@ export function requireReviewedCompany(args,reviewToken) {
  * this computer (`local`) or the team already has it there, kept in step with a folder (`existing`). */
 export const addsInEarly=(args,startsInEarly)=>args.action==='add' && startsInEarly && args.local!==true && args.existing===undefined;
 
-export function companyOperation(args,{config,confirmed,openWorkspace,createCompany,personNamed,personWithId,continuesIn=()=>undefined,startsInEarly=false,earlyOn=false,webUrl=()=>undefined,checkNew=()=>{},addInEarly}) {
+export function companyOperation(args,{config,confirmed,openWorkspace,createCompany,personNamed,personWithId,continues=()=>undefined,startsInEarly=false,earlyOn=false,webUrl=()=>undefined,checkNew=()=>{},addInEarly}) {
   const action=args.action??'list';
   requireThat(['list','add','join','use','open'].includes(action),'Use company list, add, join, use or open');
   requireThat(!(args.local && args.existing!==undefined),'Use local or existing, not both');
@@ -231,8 +231,8 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
       return {...companySavedNext(args,earlyOn),...created,status:'saved',savedDefault:makeDefault,...onboardingHandoff(entry.id,'new-company','company-context')};
     }
     const {company,data}=openWorkspace(requested);
-    const moved=continuesIn(data.root,company.id);
-    requireThat(!moved,company.name+' has moved to Early and continues in '+moved);
+    const moved=continues(data.root,company.id);
+    requireThat(!moved,company.name+' has moved to Early and '+moved);
     const entry={id:company.id,name:company.name,workspace:data.root};
     const previous=companies.find(c=>c.id===entry.id);
     if(previous && !samePath(previous.workspace,entry.workspace)) {

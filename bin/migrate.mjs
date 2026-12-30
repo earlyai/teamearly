@@ -17,6 +17,8 @@ const COMPANY_ENTRIES = new Set(['company.json', 'dashboard', 'knowledge', 'meet
 const ORGANIZATION_ENTRIES = new Set(['organization.json', 'people', 'teams']);
 const TASK_FILES = new Set(['task.json', 'brief.md', 'early.json']);
 const OUTPUT_FILES = new Set(['output.json', 'early.json', VISIBILITY_FILE]);
+/** The page that an outcome's text is shown as. It is made again from the text whenever it is needed. */
+const isPreview = ([folder, name, file]) => folder === 'revisions' && name === 'previews' && /-[a-f0-9]{64}-r\d+\.html$/.test(file ?? '');
 const BRIEF_FILES = new Set(['index.json', 'context.metadata.json', 'brief.metadata.json', 'storage.json', 'outcome-storage.json']);
 const CATEGORY_VERSION = /^categories\/([a-f0-9]{64})\/([a-f0-9]{64})\.md$/;
 const PERSON_FILE = /^(?:(?:role|onboarding|guidance)\.md|persona-config\.json|(?:playbooks|guidance)\/[A-Za-z0-9][A-Za-z0-9_-]{0,119}\.md|catalog\/.+)$/;
@@ -169,7 +171,7 @@ function outcomes(data) {
     }
     const hasRecord = inside.some(parts => parts.length === 1 && parts[0] === 'output.json');
     if (!hasRecord && !OUTCOME_ID.test(id)) { other.push(...inside.map(parts => [...dir, ...parts].join('/'))); return; }
-    files += inside.filter(parts => parts.length > 1 || !OUTPUT_FILES.has(parts[0])).length;
+    files += inside.filter(parts => (parts.length > 1 || !OUTPUT_FILES.has(parts[0])) && !isPreview(parts)).length;
     if (!hasRecord) { list.push({ id, name: id, reason: 'its record, output.json, is missing' }); return; }
     let item;
     try {
@@ -262,6 +264,10 @@ export function readCompany({ data, company, hires, run, viewOf, inEarly, locked
   for (const item of movedDepartments) {
     if (item.knowledgeStorageUnsendable) partly.push({ kind: 'department', name: item.name, without: 'where its knowledge is kept', reason: item.knowledgeStorageUnsendable });
     if (item.outcomeStorageUnsendable) partly.push({ kind: 'department', name: item.name, without: 'where its outcomes are kept', reason: item.outcomeStorageUnsendable });
+  }
+  for (const { functionKey, name } of movedDepartments) {
+    const teams = data.load(data.orgPath).teams.filter(team => team.functionKey === functionKey).map(team => team.name);
+    if (teams.length > 1) partly.push({ kind: 'department', name, without: 'its separate teams ' + teams.slice(0, -1).join(', ') + ' and ' + teams.at(-1), reason: 'Early keeps no teams inside a department; everyone in them stays in the department' });
   }
   const refusedDepartments = new Set(departments.filter(item => !movedDepartments.includes(item)).map(item => item.functionKey));
   const WITHOUT_DEPARTMENT = 'its department would not move';

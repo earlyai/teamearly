@@ -10,12 +10,14 @@ import { json, key, readConfig, replaceFile, staging } from './store.mjs';
 const folderOf = (config, companyId) => path.join(path.dirname(config), 'placements', key(companyId));
 const noteOf = (config, companyId, outputId) => path.join(folderOf(config, companyId), key(outputId) + '.json');
 
+const notesIn = folder => !fs.existsSync(folder) ? []
+  : fs.readdirSync(folder).filter(name => /^[A-Za-z0-9][A-Za-z0-9_-]*\.json$/.test(name)).map(name => name.slice(0, -'.json'.length));
+
 /** Whether only the computer that approved this outcome places it. A folder never opened from Early places all of its own. */
 export const placedByApprover = (company, record) => company.openedFromEarly === true && (Boolean(record.storageId) || isWithoutFolder(company));
 
 /** The outcomes that this computer still has to place. */
-export const waitingToPlace = (config, companyId) => !fs.existsSync(folderOf(config, companyId)) ? []
-  : fs.readdirSync(folderOf(config, companyId)).filter(name => /^[A-Za-z0-9][A-Za-z0-9_-]*\.json$/.test(name)).map(name => name.slice(0, -'.json'.length));
+export const waitingToPlace = (config, companyId) => notesIn(folderOf(config, companyId));
 
 /** The version of this outcome that this computer still has to place, or undefined. */
 export function toPlace(config, companyId, outputId) {
@@ -30,3 +32,16 @@ export function rememberPlacement(config, companyId, outputId, revision) {
 }
 
 export const forgetPlacement = (config, companyId, outputId) => fs.rmSync(noteOf(config, companyId, outputId), { force: true });
+
+// The same for the folder of an outcome placed here, until its finished task in Early names it; see outcome-folder.mjs.
+const folderNotesOf = (config, companyId) => path.join(path.dirname(config), 'outcome-folders', key(companyId));
+
+/** The outcomes placed here whose tasks may not name their folder yet. */
+export const foldersToTell = (config, companyId) => notesIn(folderNotesOf(config, companyId));
+
+export function rememberFolder(config, companyId, outputId) {
+  fs.mkdirSync(folderNotesOf(config, companyId), { recursive: true, mode: 0o700 });
+  replaceFile(path.join(folderNotesOf(config, companyId), key(outputId) + '.json'), json({}));
+}
+
+export const forgetFolder = (config, companyId, outputId) => fs.rmSync(path.join(folderNotesOf(config, companyId), key(outputId) + '.json'), { force: true });

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { RECORD_FOLDERS } from './moved-folder.mjs';
 import { below, joinShared, splitFolder } from './shared-path.mjs';
 import { requireThat } from './store.mjs';
 
@@ -71,8 +72,11 @@ function folderName(name, { most, kind, other, reserved = [] }) {
 export const companyFolderName = name => folderName(name, { most: 80, kind: 'company', other: 'Company' });
 /** The folder with TeamEarly's own files in a shared folder. */
 export const OWN_FOLDER = 'early-teams';
-/** A department's folder in the company folder: its name as people see it. Short, since a path on Windows has little room. */
-export const departmentFolderName = (name, functionKey) => folderName(name, { most: 60, kind: 'department', other: functionKey, reserved: [OWN_FOLDER] });
+/**
+ * A department's folder in the company folder: its name as people see it. Short, since a path on Windows has little room.
+ * `moved` is for the folder that the company was in before it moved to Early, which has folders with the company's records.
+ */
+export const departmentFolderName = (name, functionKey, { moved = false } = {}) => folderName(name, { most: 60, kind: 'department', other: functionKey, reserved: [OWN_FOLDER, ...(moved ? RECORD_FOLDERS : [])] });
 /** Whether a company that isn't one of `own` (IDs in Early) already has this as its company folder. */
 export const usedByAnother = (folder, own, { disk = DISK, flavor = path } = {}) => disk.folders(flavor.join(folder, OWN_FOLDER)).some(id => {
   if (own.includes(id)) return false;

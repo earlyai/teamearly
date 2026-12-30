@@ -31,12 +31,13 @@ export function departmentStorage(data, companyId, functionKey) {
     const validRoot = root => root === null || (typeof root === 'string' && path.isAbsolute(root));
     requireThat(config?.format === 'early-teams-department-storage' && config.companyId === companyId &&
       config.functionKey === functionKey && validRoot(config.root) && validRoot(config.briefRoot) &&
-      (config.label === undefined || typeof config.label === 'string') &&
+      (config.folder === undefined || key(config.folder)) && (config.label === undefined || typeof config.label === 'string') &&
       (config.catalog === undefined || (Array.isArray(config.catalog) && config.catalog.every(topic=>
         typeof topic?.title === 'string' && ['Empty','Ready','Needs confirmation'].includes(topic.status)))), invalid);
   }
   const root = config?.briefRoot ?? null;
-  const parts = root ? ['early-teams', key(companyId), key(functionKey), 'index.json'] : [...departmentBriefPath(functionKey).slice(0,-1),'index.json'];
+  // `folder` names the company's part of a place that was chosen before the company moved to Early, with the ID it had then.
+  const parts = root ? ['early-teams', key(config.folder ?? companyId), key(functionKey), 'index.json'] : [...departmentBriefPath(functionKey).slice(0,-1),'index.json'];
   const base = root ?? data.root;
   return { config, defaultRoot:config?.root ?? null, root, parts,
     location:base ? path.join(base, ...parts) : parts.join('/'),
@@ -106,7 +107,7 @@ export function configureDepartmentStorage(data, company, org, args, inEarly) {
     early.leaves = 'The knowledge this department has in "' + inEarly.label + '" stays there: it is not on this computer, and choosing another place never moves it';
   }
   const after = {format:'early-teams-department-storage', companyId:company.id, functionKey,
-    root, briefRoot:briefExists ? current.root : root, ...(label !== undefined ? {label} : {}),
+    root, briefRoot:briefExists ? current.root : root, ...(briefExists && current.config?.folder ? {folder:current.config.folder} : {}), ...(label !== undefined ? {label} : {}),
     ...(current.config?.catalog ? {catalog:current.config.catalog} : {})};
   return saveStorage(data, company, functionKey, current, after, args, early);
 }

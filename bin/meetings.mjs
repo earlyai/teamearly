@@ -1,5 +1,6 @@
 import { authorshipOf, stampRecord, stampChangedRecords } from './record-metadata.mjs';
 import { digest, id, json, key, parseRecord, text, requireThat } from './store.mjs';
+import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 const file = ['meetings', 'records.json'];
@@ -42,6 +43,134 @@ export function meetingMetadata(value) {
     notes:optionalText(value.notes,'Notes'), transcript:optionalText(value.transcript,'Transcript'),
     sourceUrl:safeMeetingUrl(value.sourceUrl) };
 }
+
+// ---- In a company in Early ----
+// Early shows a meeting only to the people who were in it, or to everyone when it is shared. A task is seen by the whole
+// company, so the link between them is kept only on the meeting, and the task names its source by a digest.
+
+const SOURCE = 'meeting-source:', RECORD_MAX = 262144; // Early's own limit for one meeting
+/** What a task's step has as its input, instead of a link that would tell which meeting it is. */
+export const meetingInput = sourceKey => SOURCE+digest(text(sourceKey,'Stable source key').trim());
+export const isMeetingStep = step => (step.inputs ?? []).some(input=>typeof input === 'string' && input.startsWith(SOURCE));
+/** What the result of such a step is called, and all that its file says: that can end up on the task, which the whole company sees. */
+export const MEETING_RESULT = 'Meeting analysis', MEETING_RESULT_TEXT = 'The analysis is saved with the meeting.\n';
+export const REFUSED_MEETING = {category_in_use:'A saved meeting uses this category, so it has to stay. You may not be able to see that meeting. Nothing was saved',
+  not_allowed:'You can see this meeting, but not change this: the person who saved it and its participants can change and share it, and only that person or the company\'s owner can delete it. Nothing was saved',
+  unknown_category:'This meeting uses a category that the meeting settings don\'t have. Read meeting-workflow and use its categories. Nothing was saved',
+  account_changed:'The Early account of a participant changed since you saw it, so nothing was saved. Look at who sees the meeting again'};
+
+/** A meeting as Early keeps it: who sees it is beside the record. */
+export function meetingRecords(data) {
+  return readMeetings(data).map(({access,...meeting})=>{
+    const participants = access.participants.map(({person,account})=>({person,account:account?.email ?? null})), record = JSON.stringify(meeting);
+    return {kind:'meeting',key:meeting.id,name:'This meeting',sha256:digest(JSON.stringify([record,participants.map(({person})=>person).sort(),access.sharedWithCompany])),
+      changedAt:meeting.updatedAt,linkedHere:false,data:{meeting:meeting.id,record,participants,sharedWithCompany:access.sharedWithCompany}};
+  });
+}
+/** Puts the meetings that Early sent in the company in memory; `note(id, reason)` hears of one that can't be read. */
+export function bringInMeetings(data,sent,note) {
+  const meetings = sent.flatMap(({meeting,record,participants,sharedWithCompany,firstSavedBy}) => {
+    try {
+      const saved = JSON.parse(record);
+      requireThat(saved.id === meeting && saved.analysis && Array.isArray(participants),'it is not a meeting as this version saves it');
+      return [{...saved,access:{participants:participants.map(({person,account})=>({person,account:account ?? null})),sharedWithCompany:sharedWithCompany === true,firstSavedBy:firstSavedBy ?? null}}];
+    } catch (error) { note(meeting,error.message); return []; }
+  });
+  data.write(file,json({schemaVersion:1,meetings}));
+}
+
+/** Who sees a meeting: {sharedWithCompany, savedBy?, canSee, withoutAccount}. `me` is the user, who sees it even without an account on their own record: they save it, or it was loaded for them. */
+function whoSees({participants,sharedWithCompany,firstSavedBy},org,me) {
+  const named = participants.map(({person,account})=>({person,name:org.humans.find(human=>human.id===person)?.name ?? person,account,...(person===me ? {you:true} : {})}));
+  return {sharedWithCompany,...(firstSavedBy ? {savedBy:firstSavedBy} : {}),canSee:named.filter(({account,you})=>account || you),
+    withoutAccount:named.filter(({account,you})=>!account && !you).map(({person,name})=>({person,name}))};
+}
+const emailOf = account => account?.email ?? null;
+/**
+ * Who is to see it after this change. Only an account that the user saw gets access, so each participant is saved with it. With
+ * `preview`, a participant can be only an ID, and has the account that is linked now.
+ */
+function accessOf(args,before,org,accounts,preview = false) {
+  const participants = args.participants ?? before?.participants.map(({person,account})=>({person,account:emailOf(account)})), sharedWithCompany = args.sharedWithCompany ?? before?.sharedWithCompany ?? false;
+  requireThat(Array.isArray(participants),'Pass participants: the IDs of the people who were in the meeting, or [] when only you may see it');
+  requireThat(typeof sharedWithCompany === 'boolean','sharedWithCompany must be true or false');
+  requireThat(preview || participants.every(item=>item && typeof item === 'object' && (item.account === null || typeof item.account === 'string')),
+    'Pass participants as meeting-access returned them, after the user saw their accounts');
+  const seen = new Set();
+  return {participants:participants.map(item=>{
+    const {person,account} = typeof item === 'string' ? {person:item} : item, noted = before?.participants.find(each=>each.person === person)?.account;
+    requireThat(org.humans.some(human=>human.id===person),'Unknown participant: '+person);
+    requireThat(!seen.has(person),'A participant is listed twice: '+person);
+    seen.add(person);
+    if (account === null) return {person,account:null};
+    const linked = accounts.get(person), found = account === undefined ? linked ?? noted : [noted,linked].find(each=>each?.email === account);
+    requireThat(found || account === undefined,REFUSED_MEETING.account_changed);
+    return {person,account:found ? {name:found.name,email:found.email} : null};
+  }),sharedWithCompany,firstSavedBy:before?.firstSavedBy ?? null};
+}
+
+const plain = value => String(value).normalize('NFKC').toLowerCase().replace(/\s+/g,' ');
+/** Stops when `texts`, which the whole company sees, have the meeting's link or its title. A title of one word says too little to look for. */
+function requireNotTold(meeting,texts) {
+  if (meeting.access.sharedWithCompany) return;
+  const title = plain(meeting.metadata?.title ?? '').trim(), names = [meeting.sourceKey,meeting.metadata?.sourceUrl,meeting.crm?.activityUrl,title.includes(' ') ? title : null].filter(Boolean).map(plain);
+  requireThat(!texts.some(value=>names.some(name=>plain(value).includes(name))),
+    'This task names the meeting, and the whole company can see the task. Keep the meeting\'s title, link and topic out of it. Nothing was saved');
+}
+/** The same for every change of a task that analyzed a meeting, whichever command makes it: a step's note can tell of it too. Runs before the change is made. */
+export function requireMeetingsNotTold(data,writes) {
+  const textsOf = value => typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(textsOf) : [];
+  for (const {file:written,content} of writes) {
+    const at = path.relative(data.root,written).split(path.sep), [top,id,name] = at;
+    if (top !== 'work' || at.length !== 3 || content === null || !['task.json','brief.md'].includes(name) || !data.isFile(['work',id,'task.json'])) continue;
+    const task = data.load(['work',id,'task.json']);
+    if (!task.steps.some(isMeetingStep)) continue;
+    // Only what this change adds: a task with an older text that names it can still be finished.
+    const old = new Set(name === 'task.json' ? textsOf(task) : [data.read(at,true) ?? '']);
+    const added = textsOf(name === 'task.json' ? JSON.parse(String(content)) : String(content)).filter(value=>!old.has(value));
+    for (const meeting of readMeetings(data).filter(item=>item.taskId === id)) requireNotTold(meeting,added);
+  }
+}
+
+const ONLY_OWNER = 'Only the company\'s owner can see which other meetings there are, and delete one of them';
+/** The hidden meeting that this delete is about, from Early's list for the company's owner, or undefined when the user sees it. */
+export function hiddenMeeting(args,data,ownerMeetings) {
+  if (args.savedAt === undefined || readMeetings(data).some(({id})=>id === args.meetingId)) return undefined;
+  requireThat(ownerMeetings,ONLY_OWNER);
+  const found = ownerMeetings.find(({meeting})=>meeting === args.meetingId);
+  requireThat(found,'Unknown meeting');
+  requireThat(found.savedAt === args.savedAt,'This meeting changed since you saw the list; read meetings-for-owner again');
+  return found;
+}
+
+/** The operations that only a company in Early has. `accounts` are the Early accounts of its people. */
+function meetingInEarly(command,args,data,org,{accounts,me,ownerMeetings}) {
+  if (command === 'meetings-for-owner') {
+    requireThat(ownerMeetings,ONLY_OWNER);
+    const seen = new Set(readMeetings(data).map(({id})=>id));
+    return ownerMeetings.filter(({meeting})=>!seen.has(meeting)).map(({meeting,firstSavedBy,savedAt})=>({meetingId:meeting,savedBy:firstSavedBy ?? null,savedAt}));
+  }
+  if (command === 'delete-meeting' && hiddenMeeting(args,data,ownerMeetings)) return {meetingId:args.meetingId,deleted:true};
+  if (command === 'meeting-source') {
+    const input = meetingInput(args.sourceKey), saved = readMeetings(data).find(item=>meetingInput(item.sourceKey) === input);
+    return {input,meeting:saved ? {meetingId:saved.id,revision:saved.revision} : null};
+  }
+  const all = readMeetings(data), found = args.meetingId === undefined ? undefined : all.find(item=>item.id === args.meetingId);
+  requireThat(found || (command === 'meeting-access' && args.meetingId === undefined),'Unknown meeting');
+  if (command === 'delete-meeting') {
+    requireThat(args.expectedRevision === found.revision,'Stale meeting revision; read before deleting');
+    data.write(file,json({schemaVersion:1,meetings:all.filter(item=>item !== found)}));
+    return {meetingId:found.id,deleted:true};
+  }
+  const access = accessOf(args,found?.access,org,accounts,command === 'meeting-access'), after = whoSees(access,org,me);
+  if (command === 'meeting-access') return {...(found ? {before:whoSees(found.access,org,me)} : {}),after,participants:access.participants.map(({person,account})=>({person,account:emailOf(account)}))};
+  data.write(file,json({schemaVersion:1,meetings:all.map(item=>item === found ? {...item,access} : item)}));
+  return {meetingId:found.id,access:after};
+}
+const ONLY_IN_EARLY = new Set(['meeting-source','meeting-access','share-meeting','delete-meeting','meetings-for-owner']);
+/** The operations that need the meetings themselves. */
+export const USES_MEETINGS = new Set([...ONLY_IN_EARLY,'save-meeting','list-meetings','show-meeting','list-meeting-actions']);
+
 export function readMeetings(data) {
   const source = data.read(file, true);
   if (!source) return [];
@@ -119,6 +248,9 @@ function earlyLink(value) {
   return value && Number.isSafeInteger(value.revision) && value.revision > 0 &&
     typeof value.sha256 === 'string' && /^[0-9a-f]{64}$/.test(value.sha256) ? {revision:value.revision,sha256:value.sha256} : null;
 }
+
+/** The meetings that settings are checked against. Early does that itself: here only those that this user sees would count. */
+const meetingsHere = (data,early) => early ? [] : readMeetings(data);
 
 function configuredMeetingWorkflow(data) {
   const source=data.read(configFile,true);
@@ -219,11 +351,12 @@ function invalidateActionIndexes(data,workflow) {
   }
 }
 
-function listMeetingActions(args,data) {
+function listMeetingActions(args,data,early) {
   const workflow=configuredMeetingWorkflow(data);
   requireThat(workflow?.mode==='tracking','Enable meeting action tracking to list categorized actions');
   const categoryId=key(args.categoryId,'meeting category ID');
   requireThat(workflow.categories.some(category=>category.id===categoryId),'Unknown meeting category');
+  if(early) return actionIndexes(workflow,readMeetings(data))[categoryId];
   const source=data.read(indexFile(categoryId),true);
   const index=source===undefined?null:JSON.parse(source);
   requireThat(index?.schemaVersion===1 && index.categoryId===categoryId && Array.isArray(index.rows),
@@ -263,7 +396,7 @@ function checkMeetingSettings(next,meetings,org,previous) {
  * Saves new settings, keeping category record history. `early` is the Early revision they now match
  * (an import); when omitted, a local change keeps the link it was based on. There is no way to clear it.
  */
-function writeMeetingSettings(data,meetings,current,previous,next,early = undefined) {
+function writeMeetingSettings(data,meetings,current,previous,next,early = undefined,inEarly = undefined) {
   const at = new Date().toISOString();
   for (const category of next.categories) {
     const prior = previous?.categories.find(item=>item.id===category.id)?.recordMetadata;
@@ -273,25 +406,25 @@ function writeMeetingSettings(data,meetings,current,previous,next,early = undefi
   stampRecord(next,previous,at);
   const link = early ?? previous?.early;
   if (link) next.early = link;
-  invalidateActionIndexes(data,current);
+  if(!inEarly) invalidateActionIndexes(data,current);
   data.write(configFile,json(next));
-  writeActionIndexes(data,next,meetings);
+  if(!inEarly) writeActionIndexes(data,next,meetings);
   return {...next,configured:true,unchanged:false};
 }
 
-function configureMeetingWorkflow(args,data,org) {
+function configureMeetingWorkflow(args,data,org,early) {
   return data.withLock(meetingLock,()=>{
-    const meetings=readMeetings(data);
+    const meetings=meetingsHere(data,early);
     const current=readMeetingWorkflow(data,meetings);
     const next=configRecord({mode:args.mode,categories:args.categories ?? current.categories});
     const previous=current.configured ? configuredMeetingWorkflow(data) : null;
     const unchanged=previous!==null && isDeepStrictEqual(configRecord(previous),next);
     if(unchanged) {
-      writeActionIndexes(data,previous,meetings);
+      if(!early) writeActionIndexes(data,previous,meetings);
       return {...previous,configured:true,unchanged};
     }
     checkMeetingSettings(next,meetings,org,previous);
-    return writeMeetingSettings(data,meetings,current,previous,next);
+    return writeMeetingSettings(data,meetings,current,previous,next,undefined,early);
   });
 }
 
@@ -302,7 +435,7 @@ const settingsView = ({mode,categories}) =>
  * Brings Early's meeting settings in: a preview with a review token, then the save with --confirm.
  * Early's exact mode and categories must match its sha256; the same checks as a local change apply.
  */
-function importMeetingSettings(args,data,org,save) {
+function importMeetingSettings(args,data,org,save,inEarly) {
   requireThat(Object.keys(args).every(name=>['mode','categories','earlyRevision','sha256','reviewToken'].includes(name)),
     'Import takes Early\'s mode, categories, earlyRevision and sha256, and the review token to save');
   requireThat(Number.isSafeInteger(args.earlyRevision) && args.earlyRevision > 0,'earlyRevision must be 1 or more');
@@ -312,7 +445,7 @@ function importMeetingSettings(args,data,org,save) {
     return {id:category.id,label:category.label,functionKey:category.functionKey ?? null};
   });
   const run=()=>{
-    const meetings=readMeetings(data);
+    const meetings=meetingsHere(data,inEarly);
     const current=readMeetingWorkflow(data,meetings);
     const next=configRecord({mode:args.mode,categories:exact});
     // After configRecord trims labels, so a label Early would not have saved as given never matches.
@@ -328,7 +461,7 @@ function importMeetingSettings(args,data,org,save) {
     const reviewToken=digest(json(['import-meeting-settings',before,after,args.earlyRevision]));
     if(!save) return {status:'preview',before,after,reviewToken};
     requireThat(args.reviewToken===reviewToken,'Meeting settings changed; preview and approve again');
-    const saved=writeMeetingSettings(data,meetings,current,previous,next,{revision:args.earlyRevision,sha256:args.sha256});
+    const saved=writeMeetingSettings(data,meetings,current,previous,next,{revision:args.earlyRevision,sha256:args.sha256},inEarly);
     return {status:'saved',...meetingSettingsState(saved)};
   };
   return save ? data.withLock(meetingLock,run) : run();
@@ -423,14 +556,18 @@ function analysis(value, org, workflow, useTeamDefaults) {
   }
   return {summary:text(value.summary,'Analysis summary'),coverageChecked:true,coverageNotes:text(value.coverageNotes,'Coverage notes'),findings,categoryNotes};
 }
-export function meetingOperation(command,args,data,org) {
-  if(command==='list-meeting-actions')return listMeetingActions(args,data);
-  if(command==='import-meeting-settings') return importMeetingSettings(args,data,org,false);
-  if(command==='save-import-meeting-settings') return importMeetingSettings(args,data,org,true);
+/** `early` is {accounts, me, ownerMeetings?} in a company in Early that has no folder here. */
+export function meetingOperation(command,args,data,org,early) {
+  requireThat(early || !ONLY_IN_EARLY.has(command),command+' is only for a company that is kept in Early');
+  if(ONLY_IN_EARLY.has(command))return meetingInEarly(command,args,data,org,early);
+  if(command==='list-meeting-actions')return listMeetingActions(args,data,early);
+  if(command==='import-meeting-settings') return importMeetingSettings(args,data,org,false,early);
+  if(command==='save-import-meeting-settings') return importMeetingSettings(args,data,org,true,early);
   if(command==='mark-meeting-settings-synced') return markMeetingSettingsSynced(args,data);
-  if(command==='configure-meeting-workflow') return configureMeetingWorkflow(args,data,org);
-  if(command==='save-meeting') return data.withLock(meetingLock,()=>operate(command,args,data,org));
-  return operate(command,args,data,org);
+  if(command==='configure-meeting-workflow') return configureMeetingWorkflow(args,data,org,early);
+  if(command==='meeting-workflow')return meetingSettingsState(readMeetingWorkflow(data,early ? [] : undefined));
+  if(command==='save-meeting') return data.withLock(meetingLock,()=>operate(command,args,data,org,early));
+  return operate(command,args,data,org,early);
 }
 
 function meetingEvidence(meeting) {
@@ -477,18 +614,18 @@ export function repairMeeting(args,data,org) {
     return {meetingId:m.id,taskId,alreadyRepaired:false};
   });
 }
-function operate(command,args,data,org) {
+function operate(command,args,data,org,early) {
   const all=readMeetings(data);
-  if(command==='list-meetings') return all.map(m=>({id:m.id,revision:m.revision,sourceKey:m.sourceKey,authority:m.authority,metadata:m.metadata,crm:m.crm,analysisTitle:m.analysis.summary,...(m.recordMetadata ? {recordMetadata:m.recordMetadata} : {})}));
-  if(command==='show-meeting') { const m=all.find(m=>m.id===args.meetingId);requireThat(m,'Unknown meeting');return m; }
+  if(command==='list-meetings') return all.map(m=>({id:m.id,revision:m.revision,sourceKey:m.sourceKey,authority:m.authority,metadata:m.metadata,crm:m.crm,analysisTitle:m.analysis.summary,...(early ? {access:whoSees(m.access,org,early.me)} : {}),...(m.recordMetadata ? {recordMetadata:m.recordMetadata} : {})}));
+  if(command==='show-meeting') { const m=all.find(m=>m.id===args.meetingId);requireThat(m,'Unknown meeting');return early ? {...m,access:whoSees(m.access,org,early.me)} : m; }
   const workflow=readMeetingWorkflow(data,all);
-  if(command==='meeting-workflow')return meetingSettingsState(workflow);
   object(args.meeting,'Meeting'); const input=args.meeting;
   const existing=args.meetingId?all.find(m=>m.id===args.meetingId):null;
   requireThat(!args.meetingId || existing,'Unknown meeting; omit meetingId to create');
   requireThat(!existing || args.expectedRevision===existing.revision,'Stale meeting revision; read before updating');
   const authority=choice(input.authority ?? 'local',['local','crm'],'authority');
   const metadata=authority==='local'?meetingMetadata(input.metadata):null;
+  requireThat(!early || !(metadata?.transcript || metadata?.notes),'Early never keeps a meeting\'s transcript and notes: leave them out, and keep the link in sourceUrl. Nothing was saved');
   let crm=null;
   if(authority==='crm') {
     requireThat(input.metadata == null,'CRM owns metadata; supply pointers, not a duplicate local record');
@@ -532,8 +669,8 @@ function operate(command,args,data,org) {
       step.contributorId===input.contributorId && org.hires.some(h=>h.id===input.contributorId && !h.retiredAt) &&
       step.dependsOn.every(dep=>task.steps.some(s=>s.id===dep && s.status==='done')),
       'Choose the active assigned persona work step with finished dependencies');
-    requireThat(Array.isArray(step.inputs) && step.inputs.includes(sourceKey),
-      'Meeting source key must match an input on the approved step');
+    requireThat(Array.isArray(step.inputs) && step.inputs.includes(early ? meetingInput(sourceKey) : sourceKey),
+      early ? 'The approved step needs the input that meeting-source gives for this meeting, not its link' : 'Meeting source key must match an input on the approved step');
     stepId=step.id; contributorId=step.contributorId;
   } else {
     requireThat([['taskId',taskId],['stepId',stepId],['contributorId',contributorId]].every(
@@ -545,9 +682,16 @@ function operate(command,args,data,org) {
     stepId,contributorId,analysis:result,history:existing?[...(existing.history ?? []),{revision:existing.revision,analysis:existing.analysis,updatedAt:existing.updatedAt,
       taskId:existing.taskId ?? null,stepId:existing.stepId ?? null,contributorId:existing.contributorId ?? null}]:[],updatedAt:new Date().toISOString()};
   stampRecord(updated,existing,updated.updatedAt,existing ? meetingEvidence(existing) : undefined);
+  if(early) {
+    requireThat(JSON.stringify(updated).length<=RECORD_MAX,'This meeting is too long to save. Shorten the analysis. Nothing was saved');
+    updated.access=accessOf(args,existing?.access,org,early.accounts);
+    const task=updated.taskId && intent==='analysis' ? ['task.json','brief.md'].map(name=>data.read(['work',updated.taskId,name],true) ?? '') : [];
+    requireNotTold(updated,task);
+  }
   const next=all.filter(m=>m.id!==updated.id).concat(updated);
-  invalidateActionIndexes(data,workflow);
+  if(!early) invalidateActionIndexes(data,workflow);
   data.write(file,json({schemaVersion:1,meetings:next}));
+  if(early) return {meetingId:updated.id,revision:updated.revision,recordMetadata:updated.recordMetadata,access:whoSees(updated.access,org,early.me)};
   if(workflow.mode==='tracking')writeActionIndexes(data,workflow,next);
   return {meetingId:updated.id,revision:updated.revision,recordMetadata:updated.recordMetadata,saved:file.join('/')};
 }

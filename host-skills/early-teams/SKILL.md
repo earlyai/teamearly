@@ -139,7 +139,7 @@ For `WRITE_BLOCKED`, `WORKSPACE_LOCKED`, or a save whose dashboard wasn't refres
 | train-employee | Follow [Scope feedback and lessons](scoped-training.md). Update the workflow for a job-specific correction. |
 | talent-pool | View the Talent pool. Follow [Talent pool](talent-pool.md). |
 | update | Follow [Update TeamEarly](#update-teamearly). |
-| migrate | Move a company from a folder on this computer to Early. Follow [Move a company to Early](migrate.md). Also when a result has the code `COMPANY_MOVED`, or `workspace` returns `continuesIn` or `previousWorkspace` (see **Afterwards** there). |
+| migrate | Move a company from a folder on this computer to Early. Follow [Move a company to Early](migrate.md). Also when a result has the code `COMPANY_MOVED`, or `workspace` returns `continuesIn`, `continuesInEarly`, `previousWorkspace` or `earlierCopy` (see **Afterwards** there). |
 | sign-in / status / sign-out | Early account connection: optional unless `--backend` returns `signInRequired: true`. Follow [Connect to your Early account](early-account.md). Start sign-in only when the user asked or sign-in is required for the company work they asked for. |
 
 ## Connect to your Early account

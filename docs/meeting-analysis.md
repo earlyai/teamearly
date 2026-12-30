@@ -46,6 +46,12 @@ Internal utility operations (both hosts use the shared meeting-analysis workflow
   a stale revision or duplicate source key / CRM activity is rejected.
 - `refresh-dashboard {crmSnapshots?: [...]}` can render connector-supplied CRM metadata.
 
+In a company in Early there are no `meetings/` files: Early keeps each meeting, and `save-meeting` also takes
+`participants` ([{person, account}], as `meeting-access` returns them) and `sharedWithCompany`. Early shows a meeting to the person who saved it first and to
+those accounts, never to one that was linked later. `metadata.transcript` and `metadata.notes` are refused. The step's input is what `meeting-source` returns
+instead of the source key, and the result has no `meetingRef`, so nothing that the whole company sees names the meeting. `meeting-access`, `share-meeting`,
+`delete-meeting` and `meetings-for-owner` exist only there, and `repair-meeting` does not.
+
 Use intent `analysis` for new analysis or re-analysis, including identical findings;
 use `metadata` for administrative corrections to an existing record. Neither can
 replace the original source key. New or revised analysis must name a ready work step assigned to the analyzing hire.

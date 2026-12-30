@@ -9,6 +9,7 @@ import path from 'node:path';
 import { isoTime } from './record-metadata.mjs';
 import { json } from './store.mjs';
 import { isWorkingOutput } from './output-kind.mjs';
+import { withoutBadFolder } from './outcome-folder.mjs';
 import { groupSegments } from './outcomes-folder.mjs';
 
 export const VISIBILITY_FILE = 'outcome-visibility.json';
@@ -73,7 +74,8 @@ export function withListing(outcome, listing) {
 export function withQuietChange(task, changes) {
   const metadata = task.recordMetadata;
   const revision = Number.isSafeInteger(metadata?.revision) && metadata.revision > 0 ? metadata.revision : 0;
-  return { ...task, ...changes, ...(metadata ? { recordMetadata: { ...metadata, revision: revision + 1 } } : {}) };
+  const outcome = withoutBadFolder(changes.outcome ?? task.outcome);
+  return { ...task, ...changes, ...(outcome ? { outcome } : {}), ...(metadata ? { recordMetadata: { ...metadata, revision: revision + 1 } } : {}) };
 }
 
 /**

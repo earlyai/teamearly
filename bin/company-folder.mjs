@@ -5,6 +5,7 @@ import {connectChosen,isApart} from './outcome-connect.mjs';
 import {companyFolderId,departmentsWith,folderIdProblem,isUnseenMove,nameCompanyFolder,nameDepartmentFolder} from './outcome-storage.mjs';
 import {driveName,placeName,takesFiles,teamFolder,usedByAnother} from './shared-drives.mjs';
 import {digest,id,json,requireThat} from './store.mjs';
+import {isMovedPlace} from './moved-folder.mjs';
 
 const CLOSED='The shared folder can\'t be changed right now. Outcomes are still saved where they were. Nothing was changed.';
 const TAKEN='Another company already keeps its outcomes in this folder. Choose another one, so that their departments don\'t mix. ';
@@ -81,6 +82,8 @@ const isChoice=(command,result)=>['company-outcomes-folder','department-outcome-
 export function prepareFolder(company,command,result) {
   // One that isn't in a shared drive gets its ID file with the save itself.
   if(!isChoice(command,result) || !result.onThisComputer.driveRoot) return;
+  // The folder that the company was in before it moved to Early is known without one, and gets it with its first new outcome.
+  if(isMovedPlace(result.storageId)) return;
   const {root}=result.onThisComputer;
   if(command==='department-outcome-storage') nameDepartmentFolder(root,company,result.functionKey,result.storageId); else nameCompanyFolder(root,company,result.storageId);
 }

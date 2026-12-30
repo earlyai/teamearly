@@ -29,13 +29,17 @@ export function companySettings(config, companyId) {
   return fs.existsSync(file) ? readConfig(file) : undefined;
 }
 
-/** The company itself, as far as it is known without Early. */
+/**
+ * The company itself, as far as it is known without Early. `movedFromFolder` says that it was in a folder before it moved to
+ * Early, and `formerId` is the ID it had there, where this computer knows it: the folders its departments chose then have that name.
+ */
 export function companyWithoutFolder(config, workspace) {
   const companyId = companyIdAt(config, workspace);
   if (companyId === undefined) return undefined;
   const kept = companySettings(config, companyId);
   requireThat(kept, 'What this computer keeps about this company is gone. Open it again with open-from-early');
-  return { id: kept.id, schemaVersion: 2, name: kept.name, earlyCompanyId: kept.id, timeZone: kept.timeZone, openedFromEarly: true, savesDirectly: true };
+  return { id: kept.id, schemaVersion: 2, name: kept.name, earlyCompanyId: kept.id, timeZone: kept.timeZone, openedFromEarly: true, savesDirectly: true,
+    ...(kept.movedFromFolder ? { movedFromFolder: true } : {}), ...(kept.formerId ? { formerId: kept.formerId } : {}) };
 }
 
 /** Changes what is kept. Two conversations may change something at once, so `change` gets what is there now. */

@@ -63,6 +63,16 @@ export function outcomeSummaryFields({ tldr, summary, urls = [], files = [] }) {
 }
 
 /**
+ * The summary an AI employee writes by itself before the files of a task that was never finished are removed. It is a field of
+ * its own on the task, so it never passes for the outcome summary that the owner approves, which takes its place.
+ */
+export function automaticSummary({ summary, draftedBy }, at) {
+  requireThat(typeof summary === 'string' && summary.trim() !== '' && summary.trim().length <= OUTCOME_SUMMARY_MAX_LENGTH,
+    'The automatic summary must be 1 to ' + OUTCOME_SUMMARY_MAX_LENGTH + ' characters of Markdown');
+  return { summary: summary.trim(), draftedBy, savedAt: at };
+}
+
+/**
  * Whether a task still needs its outcome summary drafted and approved: once every step is done (a task
  * completes only with one), or an older task that completed without one.
  */

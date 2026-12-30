@@ -21,10 +21,10 @@ export function storageFor(env = process.env) {
 }
 
 /**
- * Whether a company that was moved to Early works directly with it: refreshed from Early, never synced. Off
- * until saving directly is ready too; EARLY_TEAMS_DIRECT=1 turns it on for tests only.
+ * Whether a company that was moved to Early works directly with it: refreshed from Early, never synced. It does;
+ * EARLY_TEAMS_DIRECT=0 is for tests of the copies that earlier builds kept in step with the sync.
  */
-export const worksDirectly = (env = process.env) => env.EARLY_TEAMS_DIRECT === '1';
+export const worksDirectly = (env = process.env) => env.EARLY_TEAMS_DIRECT !== '0';
 
 /**
  * Whether a company that was created in Early gets a working copy when it is made or opened here. It doesn't: this computer keeps
@@ -37,7 +37,7 @@ export const heldInMemory = (env = process.env) => !env.EARLY_TEAMS_IN_MEMORY ||
 
 /**
  * Whether Early holds the records of this company, and the folder is only this computer's copy of them. A company
- * created in Early always does (`savesDirectly`, on every computer that opens it); one that was moved, with the switch.
+ * created in Early always does (`savesDirectly`, on every computer that opens it), and one that was moved too.
  */
 export const keptInEarly = company => company.openedFromEarly === true && Boolean(company.earlyCompanyId) && (company.savesDirectly === true || worksDirectly());
 
