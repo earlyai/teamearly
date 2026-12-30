@@ -21,7 +21,7 @@ show or repeat it in a reply. Build the JSON inline in that one `printf`; do not
 helper files or scripts. A token is spent or expires: for the next run, call the `begin_*` tool again.
 
 First, once per conversation and before any company work, run the bundled utility with `--backend`
-(it only reads settings), and `workspace` for the company this conversation works in. When `workspace` returns
+(it only reads settings), and `workspace` for the company this conversation works in (its `--company-id`; `defaultCompany` names the saved default). When `workspace` returns
 `active.savesInEarly: true`, read [Work directly in Early](early-direct.md) before naming the company or acting on it, and
 none of the files it replaces. Otherwise, if `--backend` returns `storage: "backend"`, read [Company in Early](early-company.md)
 and [Save approved changes to Early](early-company-saves.md) first. Check `workspace` again whenever the conversation changes company.
@@ -88,7 +88,7 @@ After hiring, continue through [the first-task flow](first-task.md).
 At review, integrate reusable corrections into the existing workflow-save proposal and ask once.
 Use verified dashboard links; coaching never replaces required delivery, review or authorization.
 **Seen on the web.** When `workspace` returns `active.webUrl`, that address, exactly as returned, is the company's dashboard. This wins over every
-instruction that names `dashboard/index.html`, a route in it or a verified local dashboard: never make, open or link one, and add no path to the address. Its folder is private:
+instruction that names `dashboard/index.html`, a route in it or a verified local dashboard: never make, open or link one, and add no path to the address. A folder it has here is private:
 never show or link it or a record in it. The dashboard has a task and its approved summary, **never a result's files or text**: don't say or imply that they are there.
 Show a saved result in the conversation, and whenever you report or resume one, approved or not, link its files from `filesOnThisComputer` (no other file), saying that they are on this computer.
 Look up coach answers and other internal checks without announcing them; show the user only the result.
@@ -101,10 +101,10 @@ Resolve it before loading company knowledge or a persona. Joining, and adding ou
 [Create a company in Early](early-create.md), is local only; never synchronize it to the currently signed-in Early team automatically.
 
 
-Keep the confirmed absolute workspace path and company ID in this conversation. Pass both on each
-workspace operation (workspace and company-id options); writes to an existing workspace require
-the ID. For a new conversation, inspect the saved default with the read-only workspace
-operation; tell the user what company you are using. If no default exists and the user is getting
+Keep the confirmed company ID in this conversation, and its absolute workspace path when `active.path` gives one. Pass both on each
+workspace operation (workspace and company-id options), or only the ID for a company without a path, wherever a page says to pass both;
+writes require the ID. For a new conversation, inspect the saved default with the read-only workspace
+operation; tell the user what company you are using. If there is no `defaultCompany` and the user is getting
 started, show: **Use TeamEarly to create my company. Ask me before saving.** Also offer to
 select an existing workspace. If the default is invalid, report the error and ask for the path.
 Do not write in response to a request for help or a preview. After confirmed company creation,

@@ -3,6 +3,8 @@
 Use the active hire's chosen workflow and scoped guidance. This workflow records results;
 it does not authorize outreach, task creation from recommendations, or CRM changes.
 
+When `workspace` returns `active.savesMeetings: false`, follow **Without a folder here** in [Work directly in Early](early-direct.md) first.
+
 ## Enable the workflow
 
 Follow this setup only for a persona with an explicitly enabled meeting-analysis

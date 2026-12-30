@@ -1,4 +1,5 @@
-import {readOutputContext} from './outcome-storage.mjs';
+import {readCompanyFile} from './outcome-connect.mjs';
+import {isWithoutFolder,readOutputContext} from './outcome-storage.mjs';
 import { requireThat } from './store.mjs';
 import { departmentContextStore } from './department-knowledge.mjs';
 import {knowledgeDocumentStore,readKnowledgeIndex,readKnowledgeDocument} from './knowledge-documents.mjs';
@@ -24,6 +25,9 @@ function selectSection(content, heading) {
   return lines.slice(start.i, end?.i ?? lines.length).join('\n').trimEnd();
 }
 
+/** What a reference to a file in the company folder starts with. */
+const COMPANY_FOLDER = 'company-folder';
+
 export function readTaskContext(data, refs = [], companyId) {
   requireThat(Array.isArray(refs), 'Context needed must be a list');
   return refs.map(ref => {
@@ -31,8 +35,12 @@ export function readTaskContext(data, refs = [], companyId) {
     const i = ref.indexOf('#');
     const path = i < 0 ? ref : ref.slice(0,i);
     const parts = path.split('/');
+    if (parts[0] === COMPANY_FOLDER && path.endsWith('.md')) {
+      const content = readCompanyFile(data,parts.slice(1));
+      return {ref, content:i < 0 ? content : selectSection(content, ref.slice(i+1))};
+    }
     requireThat(['knowledge','outputs'].includes(parts[0]) && parts.length > 1 && path.endsWith('.md'),
-      'Use a workspace Markdown document under knowledge/ or outputs/');
+      'Use a Markdown document under knowledge/, outputs/ or, for a file in the company folder, '+COMPANY_FOLDER+'/');
     const department = parts[0] === 'knowledge' && parts[1] === 'teams' ? parts[2] : undefined;
     const isBrief = path === 'knowledge/context.md' || (department && parts.length === 4 && parts[3] === 'brief.md');
     const categoryPrefix = parts[0] === 'knowledge' && (department ? parts[3] === 'categories' : parts[1] === 'categories');
@@ -61,6 +69,8 @@ export function readTaskContext(data, refs = [], companyId) {
       } else content = knowledgeDocumentStore(source,department).read(parts);
     } else {
       requireThat(!categoryPrefix,'Use a category reference from the knowledge index');
+      requireThat(parts[0]==='outputs' || !isWithoutFolder(data.load(['company.json'])),
+        'Only briefs and their topics are under knowledge/. Brand and other knowledge files are in the company folder: name this one by its path there, '+COMPANY_FOLDER+'/…');
       content = parts[0]==='outputs' ? readOutputContext(data,parts) : source.read(parts);
     }
     return {ref, content:i < 0 ? content : selectSection(content, ref.slice(i+1))};

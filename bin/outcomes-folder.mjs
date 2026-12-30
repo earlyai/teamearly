@@ -2,13 +2,14 @@
 // Outcomes/<department>/<group>/<name>/ in the outcome's storage, or <department>/<group>/<name>/ in
 // the company folder that a team shares, with the version kept in that folder's outcome.json. Revisions stay where they are as history. After placement TeamEarly does
 // not manage the files: it never checks, repairs or removes them.
-import { disk as fs } from './memory.mjs';
+import { disk as fs, looksFor, onlyLoaded, outcomeNames } from './memory.mjs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {keptInEarly} from './backend.mjs';
-import {digest,json,key,requireThat,staging,store} from './store.mjs';
-import {configFile,OLDER_FOLDER,outputContentStore,storagePlace} from './outcome-storage.mjs';
-import {forgetPlacement,placedByApprover,rememberPlacement,toPlace} from './placements.mjs';
+import {digest,json,key,readConfig,requireThat,staging,store} from './store.mjs';
+import {shownFolder} from './this-computer.mjs';
+import {configFile,OLDER_FOLDER,outputContentStore,placeIdOf,storagePlace,THIS_COMPUTER} from './outcome-storage.mjs';
+import {forgetPlacement,placedByApprover,rememberPlacement,toPlace,waitingToPlace} from './placements.mjs';
 import {destination} from './outcome-connect.mjs';
 import {isWorkingOutput} from './output-kind.mjs';
 import {departments} from './organization.mjs';
@@ -69,12 +70,13 @@ export function newOutcomeLocation(data,functionKey,{group,name,title,categoryKe
   outcomeName(chosenName);
   requireThat(name===undefined || nameWords(name)<=3,'Name the folder in 1 to 3 words that sum up the outcome, for example MarketLeaders');
   const taken=new Set();
-  for(const category of data.dirs(['outputs',functionKey])) for(const outputId of data.dirs(['outputs',functionKey,category])) {
-    try {
-      const location=data.load(['outputs',functionKey,category,outputId,'output.json']).location;
-      if(location?.group?.toLowerCase()===chosenGroup.toLowerCase() && location.name) taken.add(location.name.toLowerCase());
-    } catch {}
-  }
+  const take=location=>{ if(location?.group?.toLowerCase()===chosenGroup.toLowerCase() && location.name) taken.add(location.name.toLowerCase()); };
+  for(const {location} of outcomeNames(functionKey) ?? []) take(location);
+  onlyLoaded(()=>{
+    for(const category of data.dirs(['outputs',functionKey])) for(const outputId of data.dirs(['outputs',functionKey,category])) {
+      try {take(data.load(['outputs',functionKey,category,outputId,'output.json']).location);} catch {}
+    }
+  });
   let unique=chosenName;
   for(let n=2;taken.has(unique.toLowerCase());n++) unique=chosenName+'-'+n;
   return {group:chosenGroup,name:outcomeName(unique)};
@@ -98,7 +100,10 @@ function departmentFolder(data,fn) {
 export function defaultFolder(data,company,functionKey,name) {
   if(!keptInEarly(company)) return undefined;
   const {kind,storageId}=destination(data,company,functionKey,'deliverable');
-  if(kind!=='company') return {place:'only on this computer'};
+  if(kind!=='company') {
+    const root=readConfig(configFile()).outcomeStorage?.[company.id]?.[THIS_COMPUTER];
+    return {place:'only on this computer'+(kind==='private' && root ? ', '+shownFolder(root)+'/'+departmentFolderName(name,functionKey) : '')};
+  }
   const {path:shared,drive}=storagePlace(data,company,functionKey,storageId),folder=departmentFolderName(name,functionKey);
   return {place:shared ? driveName(drive)+', '+shared+'/'+folder : 'the company folder, '+folder};
 }
@@ -114,10 +119,10 @@ function nameThere(target,name) {
  * something else has its place, and `old` is where TeamEarly up to 0.3.77 placed it. See findPlaced.
  */
 export function outcomesTarget(data,entry,companyId) {
-  const fn=entry.dir[1];
-  if(!entry.record.storageId) return {target:data,companyId,base:['Outcomes',fn],label:'Company workspace',relative:['Outcomes',fn]};
+  const fn=entry.dir[1],storageId=placeIdOf(data.load(['company.json']),entry);
+  if(!storageId) return {target:data,companyId,base:['Outcomes',fn],label:'Company workspace',relative:['Outcomes',fn]};
   let label='Department storage';
-  try {label=storagePlace(data,data.load(['company.json']),fn,entry.record.storageId)?.label || label;} catch {}
+  try {label=storagePlace(data,data.load(['company.json']),fn,storageId)?.label || label;} catch {}
   // Reuses the storage identity check; throws OUTCOME_STORAGE_UNAVAILABLE when it is not connected here.
   const {root,scope,older,ofCompany}=outputContentStore(data,entry);
   const own={base:[OWN_FOLDER,key(scope),'Outcomes',fn],relative:['Outcomes',fn]};
@@ -247,6 +252,9 @@ export function approvedOutcomes(data) {
   return found;
 }
 
+/** The same to place: of a company in memory, those that the command loaded and those that still wait for this computer. */
+const approvedHere=(data,company)=>looksFor(waitingToPlace(configFile(),company.id).map(id=>({kind:'output',id})),()=>onlyLoaded(()=>approvedOutcomes(data)));
+
 /** Leaves the approved version for this computer to place, where only the computer that approved it does; see placements.mjs. */
 export function placeLater(company,record,revisionId) {
   if(placedByApprover(company,record)) rememberPlacement(configFile(),company.id,record.id,revisionId);
@@ -261,7 +269,7 @@ export function placeLater(company,record,revisionId) {
 export function placeOutcomes(data,company,{force}={}) {
   const result={placed:[],pending:[],conflicts:[],notConnected:[],skipped:[]};
   const assigned=new Map();
-  for(const entry of approvedOutcomes(data)) {
+  for(const entry of approvedHere(data,company)) {
     try {
       const placed=placeHere(data,company,entry,assigned,force===entry.record.id);
       if(placed) result[placed.bucket].push(placed.item);
@@ -289,6 +297,8 @@ function placeHere(data,company,entry,assigned,force) {
 
 /** What to say about an outcome that another computer places: only that its storage is not connected here. */
 function unconnected(data,entry,company) {
+  // One without a storage is only on the computer that has it.
+  if(!entry.record.storageId) return null;
   try {outcomesTarget(data,entry,company.id);return null;}
   catch(error) {
     if(error.code!=='OUTCOME_STORAGE_UNAVAILABLE') throw error;
@@ -502,14 +512,14 @@ export function resultFiles(data,entry,companyId,revision) {
 }
 
 function storageLabel(data,entry) {
-  try {return storagePlace(data,data.load(['company.json']),entry.dir[1],entry.record.storageId)?.label || 'department storage';}
+  try {const company=data.load(['company.json']);return storagePlace(data,company,entry.dir[1],placeIdOf(company,entry))?.label || 'department storage';}
   catch {return 'department storage';}
 }
 
 /** Where an outcome of a storage that isn't connected here is, as the user would see it there. */
 function unconnectedPlace(data,entry) {
   const fn=entry.dir[1];
-  try {if(storagePlace(data,data.load(['company.json']),fn,entry.record.storageId)?.kind==='company') return [departmentFolder(data,fn)];} catch {/* As below. */}
+  try {const company=data.load(['company.json']);if(['company','local'].includes(storagePlace(data,company,fn,placeIdOf(company,entry))?.kind)) return [departmentFolder(data,fn)];} catch {/* As below. */}
   return ['Outcomes',fn];
 }
 
@@ -518,7 +528,7 @@ export function outcomeLocationPreview(data,company,entry) {
   const location=entry.record.location;
   const groupParts=groupSegments(location.group);
   let storage='Company workspace',connected=true,place=['Outcomes',entry.dir[1]];
-  if(entry.record.storageId) {
+  if(placeIdOf(company,entry)) {
     storage=storageLabel(data,entry);
     try {
       const where=outcomesTarget(data,entry,company.id);

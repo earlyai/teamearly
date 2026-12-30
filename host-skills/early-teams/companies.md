@@ -103,11 +103,11 @@ the session nor default.
 
 At the start of a fresh session, resolve an explicitly requested company **by ID**
 from the registry before loading any company knowledge or persona. Otherwise use the
-legacy `workspace` default lookup. Validate the path and ID using `workspace-use`.
+legacy `workspace` default lookup. Validate it using `workspace-use`, by its ID alone when it has no path.
 For an onboarding handoff, follow [Coach guided onboarding](onboarding.md#guided-onboarding-two-paths-personal-progress)
 with the route, next step and welcome state it carries.
 
-Keep that ID and path pinned on every operation for the session. Do not reread the
+Keep that ID, and its path when it has one, pinned on every operation for the session. Do not reread the
 default to choose where an existing task writes. If asked to switch the active
 conversation, recommend a fresh session because previously read knowledge remains
 in its context. Never claim to erase that context.

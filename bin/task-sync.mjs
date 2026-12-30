@@ -250,7 +250,7 @@ export async function postWithToken(url, token, body, what, fetchImpl = globalTh
     });
   } catch (error) {
     const timedOut = error.name === 'TimeoutError';
-    throw Object.assign(new Error('Early could not be reached to ' + what + ' (' + (timedOut ? 'timed out' : error.message) + ')'), timedOut ? { timedOut } : {});
+    throw Object.assign(new Error('Early could not be reached to ' + what + ' (' + (timedOut ? 'timed out' : error.message) + ')'), { unreachable: true, ...(timedOut ? { timedOut } : {}) });
   }
   let reply;
   try { reply = await response.json(); } catch { reply = null; }

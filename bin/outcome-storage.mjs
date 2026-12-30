@@ -4,6 +4,9 @@ import { disk as fs } from './memory.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL,fileURLToPath} from 'node:url';
+import {companySettings} from './company-settings.mjs';
+import {isWorkingOutput} from './output-kind.mjs';
+import {SAVED,taskFolder,useTaskFolder} from './task-files.mjs';
 import {digest,guardFolder,id,json,key,readConfig,replaceFile,requireThat,store} from './store.mjs';
 import {requireDepartmentHead} from './department-knowledge.mjs';
 import {nextRecordMetadata} from './record-metadata.mjs';
@@ -31,6 +34,20 @@ const companyMarker=company=>['early-teams',key(company.earlyCompanyId),'storage
 const isCompanyFolder=(root,company,storageId)=>{
   try {return fs.realpathSync(root)===root && json(store(root).load(companyMarker(company)))===json({companyId:company.earlyCompanyId,storageId});} catch {return false;}
 };
+/** The place of outcomes that are only on this computer, of a company without a working copy; see this-computer.mjs. No record ever names it. */
+export const THIS_COMPUTER='this-computer';
+const localMarker=company=>['early-teams',key(company.earlyCompanyId),'this-computer.json'];
+export const isLocalFolder=(root,company)=>{
+  try {return fs.realpathSync(root)===root && json(store(root).load(localMarker(company)))===json({companyId:company.earlyCompanyId});} catch {return false;}
+};
+/** Writes the ID file of such a folder. */
+export function nameLocalFolder(root,company) {
+  if(!isLocalFolder(root,company)) store(root).write(localMarker(company),json({companyId:company.earlyCompanyId}));
+}
+/** Whether this company has no folder here, so that its files need places of their own. */
+export const isWithoutFolder=company=>companySettings(configFile(),company.id)!==undefined;
+/** Where an output is: its storage, or this computer's own folder for a result that names none. Undefined for a file in the working copy or, without one, of a task. */
+export const placeIdOf=(company,{dir,record})=>record.storageId ?? (isWithoutFolder(company) && !isWorkingOutput(record,dir[2]) ? THIS_COMPUTER : undefined);
 const UNFINISHED='TeamEarly\'s file in this folder can\'t be read, so the folder probably hasn\'t finished syncing. Try again when it has. Nothing was changed';
 /** The storage that the company's ID file in this folder names, or undefined when it has none. One that isn't whole is never replaced. */
 export function companyFolderId(root,company) {
@@ -67,7 +84,7 @@ function departmentFolderId(root,data,company,functionKey,locations) {
   return folder.dirs(['early-teams',key(scope),key(functionKey),'outcomes']).find(storageId=>isStorage(folder,scope,functionKey,storageId));
 }
 /** Where a department's outputs are in a storage of this kind. */
-const outputsBase=(kind,scope,fn,storageId)=>kind==='company' ? ['early-teams',key(scope),'company-outcomes',key(fn)] : prefix(scope,fn,storageId);
+const outputsBase=(kind,scope,fn,storageId)=>['company','local'].includes(kind) ? ['early-teams',key(scope),'company-outcomes',key(fn)] : prefix(scope,fn,storageId);
 const markerOf=(scope,fn,storageId)=>[...prefix(scope,fn,storageId),'storage.json'];
 const isStorage=(folder,scope,fn,storageId)=>{
   try {return json(folder.load(markerOf(scope,fn,storageId)))===json(identity(scope,fn,storageId));} catch {return false;}
@@ -166,6 +183,7 @@ export function heldRefusal(data,company,{root,guard,storageId}) {
   if(guard===root) return undefined;
   const at=path.relative(root,guard).split(path.sep),place=companyPlace(company,storageId),here=place ?? storagePlace(data,company,at[2],storageId);
   if(here && !isWhereTheTeamHasIt(company,here,root)) return 'The team\'s outcomes folder is now '+whereIs(here)+', which isn\'t connected on this computer. These files are kept on this computer until it is.';
+  if(place?.kind==='local') return isLocalFolder(root,company) ? undefined : notItsFolder(place.name)+' These files are kept in TeamEarly\'s own folder until it is connected again.';
   // The company's own folder has its ID file right in it; a department's is in the department's part.
   if(at.length===companyMarker(company).length) return place && at[1]===company.earlyCompanyId && isCompanyFolder(root,company,storageId) ? undefined
     : notItsFolder(place?.name ?? 'the company\'s outcomes folder')+' These files are kept on this computer.';
@@ -200,6 +218,7 @@ export function companyLocations({outcomeStorage:list,earlyCompanyId}) {
     .map(v=>({id:v.id,...sharedPlace(v),default:v.default===true}));
 }
 function companyPlace(company,storageId) {
+  if(storageId===THIS_COMPUTER) return isWithoutFolder(company) ? {kind:'local',id:THIS_COMPUTER,name:'the folder for outcomes on this computer',label:'Only on this computer'} : undefined;
   const found=companyLocations(company)?.find(v=>v.id===storageId);
   if(!found) return undefined;
   const {id,path:shared,drive}=found;
@@ -281,6 +300,7 @@ export function withConnected(settings,company,connected) {
 const notItsFolder=name=>'This folder isn\'t '+name+' of this company.';
 /** Why `root` isn't this place's folder, or undefined when its ID file says that it is. Every connection asks this. */
 export function folderProblem(data,company,place,root) {
+  if(place.kind==='local') return isLocalFolder(root,company) ? undefined : notItsFolder(place.name);
   if(place.kind==='company') return isCompanyFolder(root,company,place.id) ? undefined : notItsFolder(place.name);
   const {why}=ownFolder(data,root,{company,functionKey:place.functionKey,storageId:place.id});
   return why===NO_MATCH ? notItsFolder(place.name) : why?.replace(/\.?$/,'.');
@@ -513,13 +533,18 @@ function storedForPrevious(data,entry) {
 /** The company's own folder for new outcomes, once it has one. Only companies kept in Early use shared folders. */
 export const companyDefault=company=>keptInEarly(company) ? companyLocations(company)?.find(v=>v.default) : undefined;
 /** Whether teammates use a place too. A department's folder from before shared folders is only for who connected it, unless the company has one. */
-export const isShared=(company,{kind,path:shared})=>keptInEarly(company) && (kind==='company' || Boolean(shared || companyDefault(company)));
+export const isShared=(company,{kind,path:shared})=>keptInEarly(company) && kind!=='local' && (kind==='company' || Boolean(shared || companyDefault(company)));
 const notConnected=place=>Object.assign(new Error('Shared outcomes folder unavailable: this output is in '+place.name+', which isn\'t connected on this computer (storage '+place.id+').'),{code:'OUTCOME_STORAGE_UNAVAILABLE'});
 
-export function outputContentStore(data,entry) {
-  const storageId=entry.record.storageId;
-  if(!storageId) return withPreviousFiles(data,entry);
-  const company=data.load(['company.json']),companyId=company.id,fn=entry.dir[1],place=companyPlace(company,storageId);
+const unavailableHere=message=>Object.assign(new Error(message),{code:'OUTCOME_STORAGE_UNAVAILABLE'});
+const ONLY_THERE='This outcome is only on the computer where it was saved, so its files can\'t be opened here.';
+const ONLY_IN_TASK='This was a working file of a task. Those stay on the computer that made them, and only until the task is closed.';
+
+/** Where an output's files are. `taskId` is the task that a new version is saved for. A file that isn't there is `missing`, where only that says why. */
+export function outputContentStore(data,entry,taskId) {
+  const company=data.load(['company.json']),storageId=placeIdOf(company,entry);
+  if(!storageId) return isWithoutFolder(company) ? temporaryContentStore(entry,company,taskId) : withPreviousFiles(data,entry);
+  const companyId=company.id,fn=entry.dir[1],place=companyPlace(company,storageId);
   if(place) return companyContentStore(entry,company,place);
   const settings=outcomeStorageSettings(data,fn);
   const location=settings.locations.find(v=>v.id===storageId);
@@ -551,11 +576,40 @@ export function outputContentStore(data,entry) {
 }
 /** An outcome in the company's own shared folder. */
 function companyContentStore(entry,company,place) {
-  const unavailable=()=>notConnected(place);
   const root=readConfig(configFile()).outcomeStorage?.[company.id]?.[place.id],scope=company.earlyCompanyId;
+  if(place.kind==='local') {
+    const away=()=>unavailableHere(typeof root==='string' ? 'The folder for outcomes on this computer, '+root+', isn\'t there now.' : ONLY_THERE);
+    if(typeof root!=='string' || !isLocalFolder(root,company)) throw away();
+    guardFolder(root,path.join(root,...localMarker(company)),place.id);
+    return {...contentStore(entry,{root,scope,target:store(root),base:outputsBase('local',scope,entry.dir[1]),unavailable:away}),ofCompany:true,missing:'These files aren\'t in the folder for outcomes on this computer. They are only on the computer where the outcome was saved, or in the folder that was used then.'};
+  }
+  const unavailable=()=>notConnected(place);
   if(typeof root!=='string' || !isCompanyFolder(root,company,place.id)) throw unavailable();
   guardFolder(root,path.join(root,...companyMarker(company)),place.id);
   return {...contentStore(entry,{root,scope,target:store(root),base:outputsBase('company',scope,entry.dir[1]),unavailable}),ofCompany:true};
+}
+/** A working result of a company without a working copy: each version is in the temporary folder of the task that made it. */
+function temporaryContentStore(entry,company,taskId) {
+  const folderOf=parts=>{
+    const made=entry.record.revisions?.find(({id:revisionId})=>parts.at(-1)===revisionId+'.md' || parts.at(-1).startsWith(revisionId+'-'));
+    const madeBy=made?.producedBy.taskId ?? taskId;
+    requireThat(madeBy,'No version of this working result has the file '+parts.at(-1));
+    return taskFolder(configFile(),company.id,madeBy);
+  };
+  const mapped=parts=>{
+    requireThat(entry.dir.every((part,index)=>parts[index]===part) && parts[entry.dir.length]==='revisions','Only outcome content can use separate storage');
+    return [SAVED,entry.record.id,...parts.slice(entry.dir.length)];
+  };
+  const isFile=parts=>fs.existsSync(folderOf(parts)) && store(folderOf(parts)).isFile(mapped(parts));
+  return {missing:ONLY_IN_TASK,isFile,
+    read:(parts,optional=false,...rest)=>{
+      if(!fs.existsSync(folderOf(parts))) {if(optional) return undefined;throw unavailableHere(ONLY_IN_TASK);}
+      return store(folderOf(parts)).read(mapped(parts),optional,...rest);
+    },
+    create:(parts,value)=>store(useTaskFolder(configFile(),company.id,path.basename(folderOf(parts)))).create(mapped(parts),value),
+    write:(parts,value)=>store(folderOf(parts)).write(mapped(parts),value),
+    remove:parts=>store(folderOf(parts)).remove(mapped(parts)),
+    location:parts=>pathToFileURL(path.join(folderOf(parts),...mapped(parts))).href};
 }
 /** Reads and writes one outcome's files in a folder outside the workspace, once that is known to be its own. */
 function contentStore(entry,{root,scope,target,base,unavailable}) {
@@ -584,7 +638,7 @@ export function fileState(source,parts,sha256) {
   return OFFICE.test(parts.at(-1)) ? 'office-differs' : 'differs';
 }
 /** What the user hears about a file that is not as it was saved. Nothing here can tell why, so it never says that someone deleted it. */
-export const fileMessage=(name,state)=>name+{
+export const fileMessage=(name,state,source)=>state==='missing' && source?.missing ? source.missing : name+{
   missing:' hasn\'t arrived on this computer yet. It may still be syncing.',
   differs:' doesn\'t match the saved version. It may still be syncing, or someone edited it, so it isn\'t used as the approved version.',
   'office-differs':' doesn\'t exactly match the approved version. The drive can change Office files while syncing.'}[state];
@@ -602,8 +656,8 @@ export function readOutputContext(data,parts) {
     return data.read(parts);
   }
   const source=outputContentStore(data,{dir,record});
-  const state=record.storageId ? fileState(source,parts,(revision??file).sha256) : 'ok';
-  requireThat(state==='ok',fileMessage(parts[5],state));
+  const state=record.storageId || source.missing ? fileState(source,parts,(revision??file).sha256) : 'ok';
+  requireThat(state==='ok',fileMessage(parts[5],state,source));
   const content=source.read(parts);
   requireThat(digest(content)===(revision??file).sha256,'Artifact changed; save a new revision instead');
   return content;

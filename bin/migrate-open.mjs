@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { assistantSettings } from './assistant-setup.mjs';
 import { withCompanyConfigLock } from './company-registry.mjs';
+import { changeSettings, companyIdAt, companySettings, companyWithoutFolder, placeOf } from './company-settings.mjs';
 import { REMOVED_GUIDANCE_DIGEST } from './employee-history.mjs';
 import { downloadLists, idOf, seatName } from './migrate-upload.mjs';
 import { documentItemKey, DOWNLOAD_MAX } from './output-sync.mjs';
@@ -255,6 +256,8 @@ export function alreadyOpen(config, companyId) {
   const settings = readConfig(config);
   const here = [...(settings.companies ?? []).map(entry => entry.workspace), settings.defaultWorkspace].filter(Boolean)
     .map(workspace => ({ workspace, company: companyAt(workspace) })).filter(({ company }) => company?.earlyCompanyId === companyId);
+  const kept = companySettings(config, companyId);
+  if (kept && settings.companies?.some(entry => entry.id === companyId && companyIdAt(config, entry.workspace) === companyId)) return { status: 'already-open', company: { id: companyId, name: kept.name } };
   const found = here.find(({ company }) => company.openedFromEarly === true) ?? here[0];
   if (!found) return undefined;
   requireThat(found.company.openedFromEarly === true, found.company.name + ' is on this computer already, in ' + found.workspace +
@@ -282,10 +285,12 @@ export function ownerAmong(people, owner) {
  * Early. When Early's records don't tell which person the owner is, nothing is opened and `choose-owner` lists the people;
  * `ownerId` is the one the user then named. `account` is the signed-in email: the person it belongs to becomes this computer's
  * person, or `userId` when no account is linked yet. `makeDefault` false or true decides that instead of being the first company.
- * `prepared(workspace, company)` keeps this computer's access for the copy before anyone can use it.
+ * `prepared(workspace, company)` keeps this computer's access for the copy before anyone can use it. With `withoutFolder`, a company
+ * that was created in Early gets no folder: only this computer's settings are kept, by its ID; see company-settings.mjs.
  */
-export async function openFromEarly({ companyId, folder, account, ownerId, userId, makeDefault, timeZone, config, runIn, post, forget, prepared }) {
-  const { lists, texts } = await downloadCompany(post);
+export async function openFromEarly({ companyId, folder, account, ownerId, userId, makeDefault, timeZone, config, runIn, post, forget, prepared, withoutFolder = false }) {
+  const only = withoutFolder ? await downloadLists(post, ['company', 'people']) : undefined, bare = only && createdInEarly(companyId, only.get('people').map(({ person }) => person));
+  const { lists, texts } = only && (bare || !only.get('people').length) ? { lists: only } : await downloadCompany(post);
   const early = lists.get('company'), people = lists.get('people');
   requireThat(early?.id === companyId, 'This access is for another company; make the call again');
   requireThat(early.migratedAt, early.name + ' has not moved to Early yet, so it can\'t be opened from there');
@@ -295,6 +300,28 @@ export async function openFromEarly({ companyId, folder, account, ownerId, userI
   const owner = ownerAmong(people, early.owner) ?? people.find(person => person.person === ownerId);
   requireThat(owner || ownerId === undefined, 'owner must be one of the listed people');
   if (!owner) return { status: 'choose-owner', owner: early.owner?.name ?? null, people: people.map(named) };
+  const me = personOf(people, account) ?? people.find(person => person.person === userId);
+  /** Lists the company on this computer, once `place` has put it at `workspace`; when another conversation opened it meanwhile, that one stays. */
+  const list = (company, place) => withCompanyConfigLock(config, () => {
+    const meanwhile = alreadyOpen(config, companyId);
+    if (meanwhile) return meanwhile;
+    const settings = readConfig(config), first = !settings.companies?.length && !settings.defaultWorkspace, workspace = place();
+    prepared(workspace, company);
+    replaceFile(config, json({ ...settings, companies: [...(settings.companies ?? []).filter(entry => entry.id !== company.id), { id: company.id, name: company.name, workspace, ...(me ? { humanId: me.person } : {}) }],
+      ...(makeDefault ?? first ? { defaultWorkspace: workspace, defaultCompanyId: company.id } : {}) }));
+    return undefined;
+  });
+  const opened = (company, more) => ({ status: 'opened', company: { id: company.id, name: company.name }, ...more,
+    person: me ? { person: me.person, name: me.name } : null,
+    ...(me ? {} : { people: people.filter(person => !person.account).map(named) }) });
+  if (bare) {
+    requireThat(folder === undefined, 'Leave out path: the company is only in Early, so it gets no folder on this computer');
+    changeSettings(config, companyId, now => ({ ...now, name: early.name, ownerId: owner.person, timeZone: early.timeZone ?? timeZone }));
+    const place = placeOf(config, companyId), company = companyWithoutFolder(config, place);
+    const other = list(company, () => place);
+    forget();
+    return other ?? opened(company);
+  }
   const { target, staging: stagingFolder } = newPlaces(folder, early.name), staging = stagingFolder(), parent = path.dirname(staging);
   // What a run that was killed left there. Another conversation's that is still being built is far younger than an hour.
   for (const name of fs.readdirSync(parent)) {
@@ -305,23 +332,10 @@ export async function openFromEarly({ companyId, folder, account, ownerId, userI
     const company = stampRecord({ id: 'company_' + randomUUID(), schemaVersion: 2, timeZone, ...companyFields(early, companyId),
       ...(createdInEarly(companyId, people.map(({ person }) => person)) ? { savesDirectly: true } : {}) }, null, early.createdAt ?? new Date().toISOString());
     const differs = build({ staging, company, ownerId: owner.person, lists, texts, runIn });
-    const me = personOf(people, account) ?? people.find(person => person.person === userId);
-    const other = withCompanyConfigLock(config, () => {
-      const meanwhile = alreadyOpen(config, companyId); // another conversation opened it while this one was downloading
-      if (meanwhile) return meanwhile;
-      const settings = readConfig(config), first = !settings.companies?.length && !settings.defaultWorkspace;
-      fs.renameSync(staging, target);
-      const workspace = realPath(target);
-      prepared(workspace, company);
-      replaceFile(config, json({ ...settings, companies: [...settings.companies ?? [], { id: company.id, name: company.name, workspace, ...(me ? { humanId: me.person } : {}) }],
-        ...(makeDefault ?? first ? { defaultWorkspace: workspace, defaultCompanyId: company.id } : {}) }));
-      return undefined;
-    });
+    const other = list(company, () => { fs.renameSync(staging, target); return realPath(target); });
     if (other) fs.rmSync(staging, { recursive: true, force: true });
     forget();
-    return other ?? { status: 'opened', workspace: realPath(target), company: { id: company.id, name: company.name }, differs,
-      person: me ? { person: me.person, name: me.name } : null,
-      ...(me ? {} : { people: people.filter(person => !person.account).map(named) }) };
+    return other ?? opened(company, { workspace: realPath(target), differs });
   } catch (error) {
     fs.rmSync(staging, { recursive: true, force: true });
     throw error;

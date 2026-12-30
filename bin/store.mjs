@@ -2,13 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hostname, tmpdir } from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
-import { disk, inMemory, keepInMemory, listInMemory, removeInMemory, statInMemory, writeInMemory } from './memory.mjs';
+import { disk, inMemory, keepInMemory, listInMemory, madeHere, removeInMemory, statInMemory, writeInMemory } from './memory.mjs';
 
 export function requireThat(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-export const id = (kind) => kind + '_' + randomUUID();
+export const id = (kind) => madeHere(kind + '_' + randomUUID());
 export const digest = (value) => createHash('sha256').update(value).digest('hex');
 export const json = (value) => JSON.stringify(value, null, 2) + '\n';
 
@@ -471,7 +471,7 @@ export function store(root, { places = false } = {}) {
     },
     createTree(parts, files, publish) {
       const destination = at(parts, true);
-      requireThat(!stat(destination) && !names(parts.slice(0, -1), true).includes(parts.at(-1)), 'Workspace folder already exists: ' + parts.join('/'));
+      requireThat(!stat(destination) && !names(parts.slice(0, -1), true, parts.at(-1)).includes(parts.at(-1)), 'Workspace folder already exists: ' + parts.join('/'));
       if (staged) {
         const held = new Map(staged);
         try {

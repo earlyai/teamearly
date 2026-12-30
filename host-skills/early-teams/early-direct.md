@@ -1,13 +1,27 @@
 # Work directly in Early
 
-Only for a company whose `workspace` result has `active.savesInEarly: true`, or one that is being opened as **Open it on a new computer** below says. Early keeps this company, and the
-folder on this computer is only for reading it quickly. **Then this file replaces** [Company in Early](early-company.md),
+Only for a company whose `workspace` result has `active.savesInEarly: true`, or one that is being opened as **Open it on a new computer** below says. Early keeps this company; a
+folder that it has on this computer is only for reading it quickly. **Then this file replaces** [Company in Early](early-company.md),
 [Save approved changes to Early](early-company-saves.md) and [Bring the company in step](early-company-sync.md), except for
 the parts named here. Skip every step elsewhere that also saves, sends, uploads, imports or marks something for Early
 (such as "also save it there, as in step 9"): each command below does all of it. Never call a `save_*` tool, a `begin_*_upload` tool or `begin_download` for company records.
 
 **Words.** To the user there is one company. Never mention a refresh, a sync, a copy, a token, access, a folder it is read from or an
 operation's name, and never show an ID. Say "saved" only when the command succeeded.
+
+## Without a folder here
+
+When `active` has no `path`, this computer has nothing of the company but its settings:
+
+- **Name it by its ID:** pass `--company-id` and never `--workspace`. Never make a folder for it, and never look for its records in files: every record comes from a command, such as `list-tasks`,
+  `resume-task`, `read-context` and `department`. Pages that name a file of the workspace are for other companies.
+- **Files you make during a task** go in the `temporaryFolder` that `start-task` and `resume-task` return: research notes in its `notes`, drafts beside it. It goes away with the task, so save each
+  result with `save-output`. Never link that folder or say where it is; only files in `filesOnThisComputer` are linked. When a result has `temporaryFiles`, do what its `next` says.
+- **A result kept on the task goes away with it.** When the user keeps one there, and again in the question that would complete the task, say "Its file is removed when the task is completed." and offer
+  to add it to Outcomes instead. Never let them learn it afterwards.
+- **Brand and other knowledge files** are in the company folder. To use a Markdown file there, name it in `contextNeeded` as `company-folder/<its path in that folder>`.
+- **Meetings can't be saved yet** (`savesMeetings: false`). When the user asks for a meeting analysis, say so before you start: "I can analyze this meeting, but I can't save it in <company> yet, so it stays in this conversation."
+  Analyze it when they want that. Never save it another way, also not as an outcome, unless they ask for exactly that.
 
 ## Before company work
 
@@ -34,10 +48,11 @@ Do this quietly. Go by the result:
 | `earlier`, `listing` with `unknown` | Name it once and say that Early didn't answer, so you'll check it again. Never say that it was or was not saved |
 | `listing` with `replaced` | Say once that a teammate has since chosen the opposite for <name>, so theirs stays, and that you can change it back |
 
-**Signed out, or Early doesn't answer.** Reading still works: answer from what is here, and say once that it may not be the latest. Nothing can be saved: say
+**Signed out, or Early doesn't answer.** Without a folder here, a command returns only the company's name: say "I can't open <company> until you're signed in to Early." and offer sign-in, or, when Early doesn't answer,
+that it can be tried again in a moment. Never answer from memory of an earlier conversation. With a folder, reading still works: answer from what is here, and say once that it may not be the latest. Nothing can be saved: say
 "I can't save this until you're signed in to Early." and offer sign-in, or, when Early doesn't answer, that it can be tried again in a moment. Never save it another way or promise to save it later.
 
-**The call was not allowed.** When the user declines the permission prompt for it, reading works as above, and say once "To save, I need your permission to use <company>
+**The call was not allowed.** When the user declines the permission prompt for it, do as when they are signed out, but say "To work in <company>, I need your permission to use <company>
 in Early. Choose Allow when you're asked." Try again only when they answer.
 
 **The company is no longer theirs.** When the call is refused with `company_changed` or `no_company`, read `get_company` with `ifExists: true` and this
@@ -87,18 +102,18 @@ TeamEarly, that teammate has to update it.
 When the team's company is in Early (`get_company` returns `migratedAt`) and this computer doesn't have it. The user asked for it, or agreed to set it up, so ask nothing first.
 Never create a workspace for it with `company` or `create-company`: that makes a second owner.
 
-1. Run `open-from-early` (no `--workspace`) with `companyId` (the `id` from `get_company`) and `account` (the email from `whoami`). On `already-open`, select that `workspace` and stop here.
+1. Run `open-from-early` (no `--workspace`) with `companyId` (the `id` from `get_company`) and `account` (the email from `whoami`). On `already-open`, select it as step 3 says and stop here.
 2. On `needs-access`, make its `call` and run the same command again with the `token` too. That token then also works as the access for this company.
    On `unfinished`, follow **`unfinished`** in [Create a company in Early](early-create.md) and stop here.
    On `choose-owner`, ask once "<owner> owns <company>. Which of these people is that: <names in `people`>?" (without `owner`, "Who owns <company>: …?") and run it again with that person's ID as `owner`.
-3. Select the returned `workspace` with `workspace-use`. A returned `welcome` opens the reply, word for word. When `workspace` returns no `active.savesInEarly` for it, the rest of this file
+3. Select it with `workspace-use`: the returned `workspace`, or without one its `company.id` as `--company-id`. A returned `welcome` opens the reply, word for word. When `workspace` returns no `active.savesInEarly` for it, the rest of this file
    doesn't apply: a new teammate is added with `add-person` and `--confirm`; then bring it in step as sign-in does for a linked workspace, following [Bring the company in step](early-company-sync.md).
 4. **Who they are.** When `person` is not null, that is the user: ask nothing. Otherwise ask once, on its own line: "Which of these people are you: <names in `people`>? Or are you new here?" (without
    `people`, "What name should your team see for you?"). Skip the question when the user has already said who they are. Then:
    - **One of `people`.** Only a reply that clearly names that person counts. Call `link_person` with their ID.
    - **New.** When the user has given their name and asked to be added, that is the approval; otherwise ask "Add you to <company> as <name>?" Run `add-person` with `name`, `--confirm` and `earlyAccess`,
      then call `link_person` with the returned `person`'s ID. On `already-there`, somebody has that name: when they are not in `people`, that person belongs to another account, so ask for a name that tells the two apart.
-   - Then run `company` `join` with this workspace's `path` and that ID as `humanId`, and `--confirm`.
+   - Then run `company` `join` with `companyId` (for one with a folder, its `path` instead) and that ID as `humanId`, and `--confirm`.
    When they don't say, leave it: everything can be read, and they can say it later.
 
 **Adding somebody else**, in any company kept in Early: `add-person` with their `name` and, as `approverId`, the ID of the person who asked for it. Never link an account to them.

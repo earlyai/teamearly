@@ -22,6 +22,7 @@ Ask only about a folder that isn't `connected`. When nothing is returned, say no
 | `folder-missing` | Say "I can't find "<path>". Check that <driveName> is running, or ask <owner> for access." (without a `path`, the folder's name). Offer to pick the folder, and "Skip" |
 | `folder-moved` | Ask "Your team now keeps outcomes in "<path>" in <driveName>. Where is that folder on this computer? If it isn't there yet, your drive may still be syncing." Offer to pick the folder, and "Skip". `folder` is the one used until now: connect it only when the user says that it is still the team's folder |
 | `confirm-folder` | Ask "Your team's outcomes folder is "<path>" in <driveName>. This computer uses <folder>. Is that still your team's folder, and not an older copy?" Offer "Yes", another folder, and "Skip". After a yes, connect it as `folder`. Never answer for the user |
+| Any of these with `onlyHere: true` | This company's outcomes stay on this computer. Ask "Where should I keep the outcomes on this computer?" and offer `suggested.root` first, then another folder. Connect the answer as `folder`, with `create: true` only when it isn't there yet. For `folder-missing`, first say that `folder` isn't there and ask whether they moved it. Never offer "Skip" when an outcome has to be saved |
 | `disconnected` | The user turned it off here. Don't ask before a task. Offer to connect it only when an outcome has to be saved or opened |
 
 "Skip" is always a choice, and the task goes on without the folder.
@@ -69,6 +70,8 @@ Before the first draft is saved, ask again when the folder was skipped. `save-ou
 **"Nothing was saved: … isn't connected on this computer."** Nothing reached Early or any folder. Ask once, with these choices: connect the folder, or keep this outcome on this
 computer. After the first, connect it and run the same command again. After the second, run it again with `keepHere: true`; say that teammates will see its record but can't open its
 files, and that its later versions stay on this computer too. Never choose `keepHere` for the user.
+
+**"Nothing was saved: choose a folder on this computer …"** Ask as for `onlyHere` above, connect the answer and run the same command again.
 
 **"Nothing was saved: … takes no files from this computer."** The user can only read the folder. Say so, and that <owner> can give them permission to edit it; or, for a new outcome, keep it on this computer as above.
 

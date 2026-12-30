@@ -1,4 +1,5 @@
 import { approvedOutcomes, groupSegments } from './outcomes-folder.mjs';
+import { looksFor } from './memory.mjs';
 import { key } from './store.mjs';
 
 export function outcomeGroup(entry, onInvalid) {
@@ -25,7 +26,7 @@ export function outcomeGroupLabel(group) {
 export function outcomeGroups(data, fn) {
   key(fn, 'department key');
   const counts = new Map();
-  for (const entry of approvedOutcomes(data)) {
+  for (const entry of looksFor([{ kind: 'output', where: { department: fn } }], () => approvedOutcomes(data))) {
     if (entry.dir[1] !== fn) continue;
     const group = outcomeGroup(entry);
     counts.set(group, (counts.get(group) ?? 0) + 1);

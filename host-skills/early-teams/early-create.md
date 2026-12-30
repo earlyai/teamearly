@@ -21,10 +21,10 @@ access, a token or an ID. Say that the company is created only after `saved`.
    When they answer the rest but not this, ask it once more; still no answer means "Only on this computer".
    - **A `place`:** pass its `root`, and its `create`, as `outcomesFolder` `{root, driveRoot?, create?}`. Without a `root` (the name wasn't known yet), preview again with the name first, and take the one in the same place.
    - **Another folder:** get its absolute path, and pass `create:true` only when it isn't there and they want it made. For `needs-drive-root` and what to say about `notes`, follow [Choose the folder](shared-outcomes.md#choose-the-folder).
-   - **"Only on this computer":** pass `outcomesFolder:false`. It is a good answer: never argue or warn again.
+   - **"Only on this computer":** pass `outcomesFolder:false`; the preview suggests a folder in their Documents. When they want another one, pass `{onlyHere:true, root, create?}` instead. It is a good answer: never argue or warn again.
 
    Then preview again with their answers, pass the same `outcomesFolder` in every later run, and ask before saving, as [Manage companies: Create](companies.md#create) says. Show the name, the owner and one line for the company folder:
-   "Company folder: <place>", with "(a new folder)" for `isNew`, or "Company folder: only on this computer"; then a short line for each of `drafts-visible`, `personal-area` and `check-shared` ("Check that this folder is shared with your team.") in `notes`.
+   "Company folder: <place>", with "(a new folder)" for `isNew`, also for one only on this computer; then a short line for each of `drafts-visible`, `personal-area` and `check-shared` ("Check that this folder is shared with your team.") in `notes`.
    It is the root for the whole company, not a place for one kind of file, but never say that everything is there. Show no other folder. The question also says that everyone on their
    Early team will get this company, and that the signed-in account owns it.
 4. **After the yes** in their next message, run the same command with `--confirm`, the preview's `reviewToken` and `account` (the email from `whoami`). When `create_company` takes
@@ -33,7 +33,7 @@ access, a token or an ID. Say that the company is created only after `saved`.
      For a placeholder, make these calls instead, in this order, and leave out what `get_company` shows is done: `update_company` with `owner: "me"` when it has no owner,
      `finish_migration` with its `id` as `companyId` and `withoutFolder: true` when it has no `migratedAt`, and `update_company` with the name and time zone last, so that it stays a placeholder until then.
    - `needs-access`: make its `call`, then run the command again with the `token` too, passed as **Early's single-use tokens** in the main skill says.
-   - `saved`: the company is ready. Make its `call`, select its `workspace` with `workspace-use`, and from now on follow [Work directly in Early](early-direct.md). The same `token` still works there.
+   - `saved`: the company is ready. Make its `call`, select it with `workspace-use` (its `workspace`, or without one its `company.id` as `--company-id`), and from now on follow [Work directly in Early](early-direct.md). The same `token` still works there.
      With `outcomesFolder` `not-connected`, say that the company is ready but its company folder isn't connected, with the `reason` in plain words, and offer to choose the folder again.
 5. **Then** reply as [Manage companies: Create](companies.md#create) says after saving, with `webUrl` as the dashboard link.
 

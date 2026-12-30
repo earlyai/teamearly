@@ -1,6 +1,6 @@
 # Choose and preview a hire
 
-Use the confirmed workspace path and company ID. Treat picking a role or team as a proposal,
+Use the confirmed company. Treat picking a role or team as a proposal,
 not authorization to change the workspace. First apply [Company knowledge first](company-onboard.md#company-knowledge-first).
 
 **From a dashboard Hire link** (a head, a Talent pool role ID and the head's department given):

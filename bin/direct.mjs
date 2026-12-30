@@ -90,14 +90,14 @@ const waitingFiles = waits => waits ? { filesWaiting: true, ...(waits.reason ? {
 const noteWaiting = (waiting, requestId, command, writes) => writes.some(({ guard }) => guard) ? { ...waiting, [requestId]: { command } } : waiting;
 
 /** Sending a change to Early, and finishing one whose answer got lost; see saveDirectly for what is passed. */
-function sending({ file, refresh, post, state, remember, pluginVersion, rootOf = () => undefined, refused, onSaved = () => {}, wait = pause }) {
+function sending({ file, refresh, post, state, remember, pluginVersion, rootOf = () => undefined, refused, onSaved = () => {}, own = () => undefined, inShort = result => result, wait = pause }) {
   const locked = callback => withRecoverableLock(file + '.lock', callback);
   removeLeftHeld(file, { ...state().pending, ...state().waiting });
-  /** `item` is a change that was finished without its own command, which still has to hear that it is saved. */
+  /** `item` is a change that was finished without its own command, which still has to hear that it is saved; `inShort` says what of its result is kept until then. */
   const forget = (requestId, item) => {
     locked(() => {
       const now = state(), { [requestId]: _done, ...pending } = now.pending ?? {};
-      const finished = Object.fromEntries(Object.entries({ ...now.finished, ...(item ? { [item.operation]: { result: item.result, etags: item.etags, at: Date.now() } } : {}) })
+      const finished = Object.fromEntries(Object.entries({ ...now.finished, ...(item ? { [item.operation]: { result: inShort(item.result), etags: item.etags, at: Date.now() } } : {}) })
         .filter(([, { at }]) => Date.now() - at < FINISHED_MS));
       remember({ ...now, pending, finished });
     });
@@ -130,11 +130,11 @@ function sending({ file, refresh, post, state, remember, pluginVersion, rootOf =
     }));
   };
   /** What else this computer does about a saved change. It is saved whatever happens here. */
-  const told = (command, result) => { try { onSaved(command, result); } catch { /* The next command that needs it says what is missing. */ } };
+  const told = (command, result, mine) => { try { onSaved(command, result, mine); } catch { /* The next command that needs it says what is missing. */ } };
   /** Early has the records of this change. What it does not keep, such as an outcome's files, is written from what was held. */
   const bringIn = async (requestId, command, writes, item) => {
-    const { result } = state().pending?.[requestId] ?? {};
-    told(command, result);
+    const { result, own: mine } = state().pending?.[requestId] ?? {};
+    told(command, result, mine);
     await refresh();
     const waits = locked(() => { writeUntouched(writes); return addFiles(requestId, command, writes); });
     forget(requestId, item);
@@ -162,7 +162,7 @@ function sending({ file, refresh, post, state, remember, pluginVersion, rootOf =
       }
     }
   };
-  return { locked, forget, addFiles, addWaiting, bringIn, told, left, send };
+  return { locked, forget, addFiles, addWaiting, bringIn, told, left, send, own };
 }
 
 /**
@@ -194,10 +194,11 @@ export async function finishSaves(options) {
  * `chosen` is what the user approved for a department's knowledge, and `brief` the department whose brief this
  * saves; see changedRecords. `replaced()` tells what the operation replaces as a whole without a review:
  * {name, value, now}. It is only replaced as this computer had it. `prepare(command, result, writes)` does what has to be there
- * before Early hears of the change, and `onSaved(command, result)` what follows once Early has it.
+ * before Early hears of the change, and `onSaved(command, result, own)` what follows once Early has it. `own()` tells what of the change
+ * only this computer keeps, so that it is not lost with Early's answer.
  */
 export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, brief, replaced = () => undefined, prepare = () => {}, ...options }) {
-  const { file, refresh, state, remember } = options, { locked, forget, addFiles, addWaiting, bringIn, told, left, send } = sending(options);
+  const { file, refresh, state, remember } = options, { locked, forget, addFiles, addWaiting, bringIn, told, left, send, own } = sending(options);
   const seen = replaced();
 
   // What an earlier run could not finish comes first: Early answers the same request as it did then.
@@ -233,7 +234,7 @@ export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, 
       requireThat(same(seen?.value, found?.value), found?.name + ' changed in Early since this computer last had it, so nothing was saved. Now: ' +
         found?.now + '. Look at it first; running the same command again replaces it');
       const before = read();
-      const { result: { result, after }, writes } = stage(() => { const result = attempt(); return { result, after: read() }; });
+      const { result: { result, after, mine }, writes } = stage(() => { const result = attempt(); return { result, after: read(), mine: own() }; });
       const changes = changedRecords({ before, after, rows: new Map(rows.map(row => [idOf(row), row])), departments: state().departments, chosen, brief, place: result });
       const unlike = changes.find(change => differs.has(change.id));
       requireThat(!unlike, unlike?.name + ' is not here as Early has it, so it can\'t be changed from this computer. Nothing was saved');
@@ -247,7 +248,7 @@ export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, 
           if (waiting !== now.waiting) { hold(file, requestId, writes); remember({ ...now, waiting }); }
           return addFiles(requestId, command, writes);
         });
-        told(command, result);
+        told(command, result, mine);
         return { ...done, ...waitingFiles(waits) };
       }
       const records = changes.map(change => change.body), requestId = randomUUID();
@@ -255,7 +256,7 @@ export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, 
         'This changes ' + records.length + ' records, more than Early saves at once, so nothing was saved; make the change in smaller parts');
       // First what the change needs to be finished later, then that there is something to finish.
       hold(file, requestId, writes);
-      locked(() => remember({ ...state(), pending: { ...state().pending, [requestId]: { operation, command, records, result } } }));
+      locked(() => remember({ ...state(), pending: { ...state().pending, [requestId]: { operation, command, records, result, ...(mine ? { own: mine } : {}) } } }));
       const reply = await send(requestId, records);
       if (reply.status === 'saved') {
         const written = locked(() => {
@@ -270,7 +271,7 @@ export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, 
           return { waits: addFiles(requestId, command, writes) };
         });
         const waits = written ? written.waits : await bringIn(requestId, command, writes);
-        if (written) told(command, result);
+        if (written) told(command, result, mine);
         if (written && !waits) fs.rmSync(heldFile(file, requestId), { force: true });
         return { ...done, ...waitingFiles(waits) };
       }
@@ -328,6 +329,10 @@ function removeLeftHeld(file, pending = {}) {
 }
 
 const pause = tries => new Promise(resolve => setTimeout(resolve, 400 * 3 ** (tries - 1)));
+
+/** A command's result without anything it tells of the company: only which records it made or changed. */
+export const onlyIds = result => Object.fromEntries(Object.entries(result ?? {}).flatMap(([field, value]) => typeof value === 'string' ? (/^(?:id|status|.+Id)$/.test(field) ? [[field, value]] : [])
+  : value && typeof value === 'object' && !Array.isArray(value) && typeof value.id === 'string' ? [[field, onlyIds(value)]] : []));
 
 /** Names what the user approved, without keeping its text. */
 export const operationName = (command, args) => command + ' ' + digest(JSON.stringify(args));

@@ -4,10 +4,11 @@ import { disk as fs } from './memory.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {withCompanyConfigLock} from './company-registry.mjs';
-import {companyDefault,companyLocations,configFile,drivesOfKind,folderProblem,hasMoved,isNoted,isShared,isWhereTheTeamHasIt,outcomeStorageLocations,outcomeStorageSettings,outputContentStore,startOfDrive,storagePlace,withConnected} from './outcome-storage.mjs';
-import {driveName,findDrives,locateShared,realFolder,sharedAt,takesFiles} from './shared-drives.mjs';
+import {companyDefault,companyLocations,configFile,drivesOfKind,folderProblem,hasMoved,isNoted,isShared,isWhereTheTeamHasIt,isWithoutFolder,outcomeStorageLocations,outcomeStorageSettings,outputContentStore,placeIdOf,startOfDrive,storagePlace,THIS_COMPUTER,withConnected} from './outcome-storage.mjs';
+import {driveName,findDrives,locateShared,OWN_FOLDER,realFolder,sharedAt,takesFiles} from './shared-drives.mjs';
 import {below} from './shared-path.mjs';
 import {json,readConfig,replaceFile,requireThat} from './store.mjs';
+import {connectLocal,suggestLocal} from './this-computer.mjs';
 
 const real=folder=>{try {return fs.realpathSync(folder);} catch {return undefined;}};
 /** The same for what a user typed: macOS finds a folder with other capitals too, and only its own name is remembered. */
@@ -71,13 +72,15 @@ function findKnown(data,company,place,settings,bound,at) {
 export function connection(data,company,place) {
   const {settings,folders,at}=remembered(company),bound=folders[place.id],isOwn=isItsOwn(data,company,place,bound);
   if(isOwn && isWhereTheTeamHasIt(company,place,bound,settings)) return {state:'connected',storageId:place.id,name:place.name,root:bound};
+  if(place.kind==='local') return {state:bound===null ? 'disconnected' : bound ? 'folder-missing' : 'needs-folder',storageId:place.id,name:place.name,onlyHere:true,
+    ...(bound ? {folder:bound} : {}),suggested:suggestLocal(company.name,[company.earlyCompanyId])};
   return {...(isOwn ? {folder:bound} : {}),state:isOwn ? hasMoved(at[place.id],place,bound) ? 'folder-moved' : 'confirm-folder' : bound===null ? 'disconnected' : bound || (place.path && certainStart(company,place,settings)) ? 'folder-missing' : 'needs-folder',storageId:place.id,name:place.name,
     ...(place.path ? {path:place.path,drive:place.drive,driveName:driveName(place.drive),
       suggestions:findDrives().filter(({drive})=>drive===place.drive).map(({root,personal})=>({root,personal}))} : {suggestions:[]})};
 }
 
 /** Every place of the company and its departments. */
-const allPlaces=(data,company)=>[...(companyLocations(company) ?? []).map(({id})=>storagePlace(data,company,undefined,id)),
+const allPlaces=(data,company)=>[...(isWithoutFolder(company) ? [storagePlace(data,company,undefined,THIS_COMPUTER)] : []),...(companyLocations(company) ?? []).map(({id})=>storagePlace(data,company,undefined,id)),
   ...departments(data).flatMap(fn=>{
     try {return outcomeStorageSettings(data,fn).locations.map(({id})=>storagePlace(data,company,fn,id));} catch {return [];}
   })];
@@ -121,7 +124,12 @@ const placeOf=(data,company,storageId)=>{
   return place;
 };
 /** Connects a place at the folder the user named: `driveRoot`, where their drive starts, or `folder`, the shared folder itself. */
-function connect(data,company,{storageId,driveRoot,folder}) {
+function connect(data,company,{storageId,driveRoot,folder,create}) {
+  if(storageId===THIS_COMPUTER && isWithoutFolder(company)) {
+    requireThat(driveRoot===undefined,'Pass folder, the folder for outcomes on this computer');
+    return {status:'connected',storageId,name:storagePlace(data,company,undefined,storageId).name,root:connectLocal(company,{root:folder,create})};
+  }
+  requireThat(create===undefined,'create is only for the folder for outcomes on this computer');
   requireThat((driveRoot===undefined)!==(folder===undefined),'Pass driveRoot or folder: where the drive starts on this computer, or the shared folder itself');
   const given=driveRoot ?? folder;
   requireThat(typeof given==='string' && path.isAbsolute(given),'Pass an existing absolute folder');
@@ -162,6 +170,8 @@ function disconnect(data,company,{storageId}) {
  * of a team without such a folder, goes where this computer saves the department's outputs.
  */
 export function destination(data,company,functionKey,outputKind) {
+  // Without a working copy, a working file goes with its task.
+  if(outputKind==='working' && isWithoutFolder(company)) return {kind:'private'};
   const settings=functionKey===undefined ? {defaultStorageId:null} : outcomeStorageSettings(data,functionKey);
   if(outputKind==='deliverable') {
     const ofCompany=companyDefault(company),id=functionKey===undefined ? undefined : outcomeStorageLocations(data,functionKey).find(v=>v.default)?.id;
@@ -183,13 +193,19 @@ function requireCurrent(company,place,root,canKeep) {
  * `canKeep` is for a new output, which the user may keep on this computer instead.
  */
 export function requireFolder(data,company,entry,canKeep=false) {
-  if(!entry.record.storageId) return;
-  const place=storagePlace(data,company,entry.dir[1],entry.record.storageId);
+  const storageId=placeIdOf(company,entry);
+  if(!storageId) return;
+  const place=storagePlace(data,company,entry.dir[1],storageId);
   try {
     const source=outputContentStore(data,entry);
     if(source.older) source.create();
   } catch(error) {
     if(error.code!=='OUTCOME_STORAGE_UNAVAILABLE') throw error;
+    if(place?.kind==='local') {
+      const {folder,suggested}=connection(data,company,place);
+      throw Object.assign(new Error('Nothing was saved: '+(folder ? 'the folder for outcomes on this computer, '+folder+', isn\'t there now. Connect it where it is, or choose a folder on this computer' : 'choose a folder on this computer for this outcome first')+
+        ', for example '+suggested.root),{code:error.code});
+    }
     if(error.refused || !place || !isShared(company,place)) throw Object.assign(new Error('Nothing was saved. '+error.message),{code:error.code});
     throw notConnectedHere(place,canKeep);
   }
@@ -217,15 +233,15 @@ function foldersFor(data,company,org,functionKeys,outputs=[]) {
     found.set(storageId,{...known,functionKeys:[...new Set([...keys,...(functionKey ? [functionKey] : [])])]});
   };
   for(const functionKey of functionKeys) {
-    const {shared,storageId}=destination(data,company,functionKey,'deliverable');
-    if(shared) add(functionKey,storageId);
+    const {kind,shared,storageId}=destination(data,company,functionKey,'deliverable');
+    if(shared) add(functionKey,storageId); else if(kind==='private' && isWithoutFolder(company)) add(functionKey,THIS_COMPUTER);
   }
   for(const {storageId,functionKey} of outputs) {
     const place=storageId && storagePlace(data,company,functionKey,storageId);
     if(place && isShared(company,place)) add(functionKey,storageId);
   }
   const owner=org.humans.find(({id})=>id===org.ownerId)?.name;
-  return [...found.values()].map(folder=>folder.state==='connected' || !owner ? folder : {...folder,owner});
+  return [...found.values()].map(folder=>folder.state==='connected' || folder.onlyHere || !owner ? folder : {...folder,owner});
 }
 /** What a task needs an answer about, as {outcomeFolders}; {} when nothing. It never stops the task. */
 export function foldersToConnect(data,company,org,contributorIds,outputs) {
@@ -235,9 +251,25 @@ export function foldersToConnect(data,company,org,contributorIds,outputs) {
   } catch {return {};}
 }
 
+/**
+ * A brand or other knowledge file in the company folder, by its path there: the one the team shares, or else the one on this
+ * computer. Only a file that is really in it, and none of TeamEarly's own.
+ */
+export function readCompanyFile(data,parts) {
+  const company=data.load(['company.json']),shared=companyDefault(company),place=storagePlace(data,company,undefined,shared?.id ?? THIS_COMPUTER);
+  requireThat(place,'This company has no company folder');
+  const {state,root}=connection(data,company,place);
+  requireThat(state==='connected',(place.kind==='local' ? 'The company folder' : 'The company folder, '+place.name+',')+' isn\'t connected on this computer');
+  const name=parts.join('/'),isOwn=item=>item.toLowerCase()===OWN_FOLDER;
+  requireThat(parts.length && parts.every(part=>part && !part.startsWith('.') && !/[\\:]/.test(part)) && !isOwn(parts[0]),'Name a file in the company folder by its path there');
+  const file=path.join(root,...parts),found=real(file),inside=found && below(found,root);
+  requireThat(inside && fs.lstatSync(file).isFile() && !isOwn(inside.split(path.sep)[0]),'There is no file "'+name+'" in the company folder');
+  return fs.readFileSync(found,'utf8');
+}
+
 /** outcomes-folder: `check`, `connect` and `disconnect`, all on this computer only. */
 export function outcomesFolder(data,company,org,action,args) {
-  const takes={check:['contributorIds','functionKey'],connect:['storageId','driveRoot','folder'],disconnect:['storageId']}[action];
+  const takes={check:['contributorIds','functionKey'],connect:['storageId','driveRoot','folder','create'],disconnect:['storageId']}[action];
   requireThat(Object.keys(args).every(field=>takes.includes(field)),'outcomes-folder '+action+' takes only '+takes.join(', '));
   if(action!=='check') return (action==='connect' ? connect : disconnect)(data,company,args);
   const {contributorIds,functionKey}=args;

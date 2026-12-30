@@ -131,7 +131,7 @@ Preview a plan first for anything else, or when the user asks to see it.
    human, then the company owner). Any human on record may approve the plan; pass the human who actually approved it as
    `planApprovedBy` (default: the owner) and `planApproval: "review"`. For each hire's step, use the Business Workflow index to find a match, read that workflow, and record its `playbookId` in the plan. Ask when the choice is ambiguous. For one-off work, omit `playbookId` and write the specific instructions in the brief.
    Show **Context needed** in the plan: none, or the smallest set of relevant workspace
-   Markdown paths under knowledge/ or outputs/, optionally followed by #Exact heading.
+   Markdown paths under knowledge/ or outputs/ (or `company-folder/`, as [Work directly in Early](early-direct.md) says), optionally followed by #Exact heading.
    Choose sources for this assignment. Code, screenshots and other task inputs remain step inputs.
    For sensitive sources, apply the
    [sensitive-read check](first-task.md#before-reading-sensitive-inputs) before

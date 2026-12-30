@@ -4,7 +4,7 @@
 // outcome-visibility.json ({visible, recordMetadata}), is kept in step with the record: the local
 // dashboard's buttons and earlier plugin versions write only that file, so when it disagrees with
 // the record it is the newer local choice, and it is carried into the record on the next save or sync.
-import { disk as fs } from './memory.mjs';
+import { disk as fs, looksFor } from './memory.mjs';
 import path from 'node:path';
 import { isoTime } from './record-metadata.mjs';
 import { json } from './store.mjs';
@@ -85,7 +85,8 @@ export function updateTaskListings(data, ...entries) {
     .map(entry => [entry.record.id, outcomeListing(data, entry)]));
   const written = [];
   if (!listings.size) return written;
-  for (const taskId of data.dirs(['work'])) {
+  const named = [...listings.keys()].map(output => ({ kind: 'task', where: { output } }));
+  for (const taskId of looksFor(named, () => data.dirs(['work']))) {
     const parts = ['work', taskId, 'task.json'];
     if (!data.isFile(parts)) continue;
     let task;

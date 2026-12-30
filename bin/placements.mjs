@@ -4,13 +4,18 @@
 // Each outcome has a file of its own beside this computer's settings, so approving one never touches another's note.
 import fs from 'node:fs';
 import path from 'node:path';
+import { isWithoutFolder } from './outcome-storage.mjs';
 import { json, key, readConfig, replaceFile, staging } from './store.mjs';
 
 const folderOf = (config, companyId) => path.join(path.dirname(config), 'placements', key(companyId));
 const noteOf = (config, companyId, outputId) => path.join(folderOf(config, companyId), key(outputId) + '.json');
 
 /** Whether only the computer that approved this outcome places it. A folder never opened from Early places all of its own. */
-export const placedByApprover = (company, record) => company.openedFromEarly === true && Boolean(record.storageId);
+export const placedByApprover = (company, record) => company.openedFromEarly === true && (Boolean(record.storageId) || isWithoutFolder(company));
+
+/** The outcomes that this computer still has to place. */
+export const waitingToPlace = (config, companyId) => !fs.existsSync(folderOf(config, companyId)) ? []
+  : fs.readdirSync(folderOf(config, companyId)).filter(name => /^[A-Za-z0-9][A-Za-z0-9_-]*\.json$/.test(name)).map(name => name.slice(0, -'.json'.length));
 
 /** The version of this outcome that this computer still has to place, or undefined. */
 export function toPlace(config, companyId, outputId) {

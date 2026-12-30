@@ -12,7 +12,7 @@ import { digest, json, readConfig, replaceFile, requireThat, store, withRecovera
 
 const TEAM_LISTS = ['departments', 'departmentHeads', 'seats', 'people', 'employees', 'employeeDocuments', 'employeeChanges'];
 export const TEAM_KINDS = new Set(['department', 'department-head', 'seat', 'person', 'employee', 'employee-document', 'employee-photo', 'employee-change']);
-/** The team's texts, which are kept between refreshes: how each is asked for, by its row in Early's list. */
+/** The team's texts: how each is asked for, by its row in Early's list. */
 const TEXTS = {
   documents: { kind: 'employee-document', ask: key => { const [employee, kind, name = ''] = key.split('/'); return { employee, kind, key: name }; } },
   photos: { kind: 'employee-photo', ask: key => key },
@@ -45,6 +45,7 @@ export const folderFeature = state => state.sharedFolders === true;
  */
 export async function refreshCompany({ file, current, ...rest }) {
   removeLeftovers(building(rest.config));
+  removeTexts(file, rest.remember);
   for (let tries = 1; ; tries += 1) {
     const here = current(), write = await download({ ...here, ...rest });
     if (!write) {
@@ -55,6 +56,11 @@ export async function refreshCompany({ file, current, ...rest }) {
     if (result) return result;
     requireThat(tries < 5, here.company.name + ' keeps changing in Early, so nothing was changed here; try again in a moment');
   }
+}
+
+/** An older version of this plugin also kept the team's texts here, all of them. */
+function removeTexts(file, remember) {
+  if (readConfig(file).texts) withRecoverableLock(file + '.lock', () => { const { texts: _texts, ...state } = readConfig(file); remember(state); });
 }
 
 /** A copy from before this plugin kept them: the places for outcomes that Early named earlier, although nothing changed since. */
@@ -115,19 +121,17 @@ async function download({ state, workspace, company, org, config, post, run, run
   const teamChanged = changed.some(row => TEAM_KINDS.has(row.kind)) || gone.some(id => TEAM_KINDS.has(id.split(' ')[0]));
   const removed = new Set(lists.get('employeeDocuments').filter(item => item.removed === true)
     .map(item => [item.employee, item.kind, item.key].filter(Boolean).join('/')));
-  const kept = teamChanged ? {} : state.texts;
+  const team = {};
   if (teamChanged) for (const [field, { kind, ask }] of Object.entries(TEXTS)) {
     const wanted = [...rows.values()].filter(row => row.kind === kind && !(kind === 'employee-document' && removed.has(row.key)));
-    const before = state.texts?.[field] ?? {}, missing = wanted.filter(row => before[row.key]?.etag !== row.etag);
-    const found = await downloadAll(post, field, missing.map(row => ask(row.key)));
+    const found = await downloadAll(post, field, wanted.map(row => ask(row.key)));
     // Listed a moment ago and gone now. Without it an AI employee would be only half here.
     if (found.some(item => item.found === false || (field === 'photos' && !item.photo))) return 'again';
-    const arrived = new Map(missing.map((row, index) => [row.key, { etag: row.etag, item: found[index] }]));
-    kept[field] = Object.fromEntries(wanted.map(row => [row.key, arrived.get(row.key) ?? before[row.key]]));
+    team[field] = found;
   }
   const texts = { tasks: await downloadAll(post, 'tasks', keys('task')), outputs: await downloadAll(post, 'outputs', keys('output')),
     departmentBriefs: await downloadAll(post, 'departmentBriefs', keys('department-brief')),
-    ...Object.fromEntries(Object.keys(TEXTS).map(field => [field, Object.values(kept?.[field] ?? {}).map(({ item }) => item)])) };
+    ...Object.fromEntries(Object.keys(TEXTS).map(field => [field, team[field] ?? []])) };
 
   return () => {
     const problems = new Map(), note = (kind, key, message) => problems.set(idOf({ kind, key }), message);
@@ -149,7 +153,7 @@ async function download({ state, workspace, company, org, config, post, run, run
     const differs = compare({ lists, problems, records: run('migrate-records', { employees: lists.get('employees') }).records });
     // One that is not the same yet counts as changed next time, so it is tried again.
     const again = new Set(differs.map(item => idOf({ kind: item.kind, key: item.id === item.kind ? null : item.id })));
-    remember({ ...state, sharedFolders, etags: Object.fromEntries([...rows].filter(([id]) => !again.has(id)).map(([id, row]) => [id, row.etag])), texts: kept,
+    remember({ ...state, sharedFolders, etags: Object.fromEntries([...rows].filter(([id]) => !again.has(id)).map(([id, row]) => [id, row.etag])),
       // Shown and compared when someone here chooses another place for a department's files.
       departments: Object.fromEntries(lists.get('departments').map(({ department, knowledgeStorage, outcomeStorage }) => [department, { knowledgeStorage, outcomeStorage }])) });
     return { status: 'refreshed', updated: changed.length + gone.length, differs };

@@ -3,7 +3,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { heldInMemory, keptInEarly } from './backend.mjs';
 import { coach } from './coach.mjs';
+import { companyIdAt, companyWithoutFolder } from './company-settings.mjs';
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
@@ -12,8 +14,10 @@ function defaultCompany(env) {
   const config = env.EARLY_TEAMS_CONFIG || path.join(os.homedir(), '.config', 'early-teams', 'config.json');
   const workspace = readJson(config).defaultWorkspace;
   if (typeof workspace !== 'string' || !workspace) return undefined;
-  const name = readJson(path.join(workspace, 'company.json')).name;
+  const company = companyWithoutFolder(config, workspace) ?? readJson(path.join(workspace, 'company.json')), { name } = company;
   if (typeof name !== 'string' || !name) return undefined;
+  // Its team is only in Early, which is not asked for a reminder.
+  if (companyIdAt(config, workspace) || (heldInMemory(env) && keptInEarly(company))) return { name };
   let teammate;
   try {
     const hires = readJson(path.join(workspace, 'organization', 'organization.json')).hires ?? [];

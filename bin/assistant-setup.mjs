@@ -1,6 +1,7 @@
 import { disk as fs } from './memory.mjs';
 import os from 'node:os';
 import path from 'node:path';
+import { companyIdAt } from './company-settings.mjs';
 import { assistantPlaybooks } from './personal-assistant.mjs';
 import { digest, json, store } from './store.mjs';
 
@@ -16,7 +17,7 @@ function settingsLocation(workspace, humanId, playbookId) {
     return relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative);
   };
   requireSetup(outsideWorkspace(directory), 'Assistant settings must live outside the shared workspace');
-  return { directory, outsideWorkspace, file: digest(json([workspace, humanId, playbookId])) + '.json' };
+  return { directory, outsideWorkspace, file: digest(json([companyIdAt(config, workspace) ?? workspace, humanId, playbookId])) + '.json' };
 }
 
 export function assistantSettings(workspace, humanId, playbookId, create = false) {

@@ -52,6 +52,17 @@ export function findTaskArgs(args) {
   return args;
 }
 
+/** Early's list of all tasks as findTasks takes them: {tasks, outputs}. Conversations are only on the computer that had them. */
+export function fromIndex(index) {
+  const outputs = new Map();
+  for (const { id: taskId, outputs: made } of index) for (const { id, title, links } of made) {
+    if (title === null) continue; // Early does not have it.
+    const output = outputs.get(id) ?? outputs.set(id, { id, title, revisions: [] }).get(id);
+    output.revisions.push(...links.map(link => ({ link, producedBy: { taskId } })));
+  }
+  return { tasks: index.map(({ outputs: made, ...task }) => ({ ...task, steps: [{ produced: made.map(({ id }) => ({ outputId: id })) }] })), outputs: [...outputs.values()] };
+}
+
 /**
  * `tasks` are the saved task records, `outputs` the output records, `people` the company's humans and `personId`
  * who this conversation works for (null when not known).

@@ -1,7 +1,7 @@
 // Moving a company from its local folder to Early. The preview says what would move, what stays on
 // this computer and what Early would refuse, each by name, so nothing is left behind silently. It only
 // reads: nothing is written here or sent to Early.
-import { disk as fs } from './memory.mjs';
+import { disk as fs, textsHere } from './memory.mjs';
 import path from 'node:path';
 import { BRIEF_MAX_BYTES, briefCategoriesProblem, employeeChangeProblem } from './early-limits.mjs';
 import { hireChanges, removedGuidance } from './employee-history.mjs';
@@ -268,8 +268,10 @@ export function readCompany({ data, company, hires, run, viewOf, inEarly, locked
   const heads = taken('head', run('department-head-sync-state').heads.map(item => refusedDepartments.has(item.functionKey) ? { ...item, reason: WITHOUT_DEPARTMENT } : item), item => departmentName.get(item.functionKey) ?? item.functionKey, item => item.functionKey);
   const people = taken('person', run('people-sync-state').people, item => item.name, item => item.person);
 
-  const { heldBack = [], ...listed } = run('employee-sync-state', { statusField: true, ...(inEarly ? { employees: inEarly } : {}) });
-  const employees = listed.employees.map(item => locked?.employees.has(item.employee)
+  const state = run('employee-sync-state', { statusField: true, ...(inEarly ? { employees: inEarly } : {}) });
+  // One whose texts were not loaded can't be told as Early has it.
+  const [heldBack, listed] = [state.heldBack ?? [], state.employees].map(items => items.filter(item => textsHere(item.employee)));
+  const employees = listed.map(item => locked?.employees.has(item.employee)
     ? { ...item, unsendable: NO_PERMISSION + locked.employees.get(item.employee) } : item);
   const movedEmployees = taken('employee', employees, item => item.name, item => item.employee);
   for (const { employee, name } of heldBack) {

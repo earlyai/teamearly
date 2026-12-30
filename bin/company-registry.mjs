@@ -3,8 +3,11 @@ import {foldersToSuggest} from './shared-drives.mjs';
 import { disk as fs } from './memory.mjs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {absolute, digest, LEGACY_LOCK_GRACE_MS, readConfig, replaceFile, requireThat, withRecoverableLock} from './store.mjs';
+import {absolute, digest, key, LEGACY_LOCK_GRACE_MS, readConfig, replaceFile, requireThat, withRecoverableLock} from './store.mjs';
 import {coach} from './coach.mjs';
+import {companyIdAt} from './company-settings.mjs';
+import {makesCopies} from './backend.mjs';
+import {localForNewCompany} from './this-computer.mjs';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const realPath=value=>{try{return fs.realpathSync(value);}catch{return path.resolve(value);}};
@@ -90,6 +93,9 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
   for(const field of ['makeDefault','replacePath','local']) requireThat(args[field]===undefined || typeof args[field]==='boolean',field+' must be boolean');
   requireThat(args.language===undefined || args.language==='he','language must be he when given');
   requireThat(args.outcomesFolder===undefined || args.outcomesFolder===false || addsInEarly(args,startsInEarly),'outcomesFolder is only for a company in Early');
+  // A company that is only in Early has no folder, so its ID stands where another one's path is.
+  const placeOf=workspace=>workspace===undefined ? null : companyIdAt(config,workspace) ?? workspace;
+  const shown=({workspace,...entry})=>companyIdAt(config,workspace)===undefined ? {...entry,workspace} : entry;
   function registry() {
     const settings=readConfig(config);
     requireThat(settings.companies===undefined || Array.isArray(settings.companies),'Invalid company registry');
@@ -129,7 +135,7 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
     return entry;
   }
   function resultFor(entry) {
-    return {company:{id:entry.id,name:entry.name},workspace:entry.workspace,dashboardUrl:entry.dashboardUrl,...(entry.webUrl?{webUrl:entry.webUrl}:{}),
+    return {company:{id:entry.id,name:entry.name},...(shown(entry).workspace?{workspace:entry.workspace}:{}),dashboardUrl:entry.dashboardUrl,...(entry.webUrl?{webUrl:entry.webUrl}:{}),
       ...(entry.dashboardUrl?{}:{dashboardMessage:'No accessible dashboard yet. Refresh it in a session selected for this company.'})};
   }
   function launcher(entries) {
@@ -149,15 +155,15 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
     const {settings,companies}=registry();
     const inspected=companies.map(inspect);
     const defaultEntry=settings.defaultWorkspace?companies.find(c=>samePath(c.workspace,settings.defaultWorkspace)):undefined;
-    if(action==='list') return {companies:inspected,defaultCompanyId:defaultEntry?.id??null,defaultWorkspace:settings.defaultWorkspace??null};
+    if(action==='list') return {companies:inspected.map(shown),defaultCompanyId:defaultEntry?.id??null,defaultWorkspace:defaultEntry && !shown(defaultEntry).workspace ? null : settings.defaultWorkspace??null};
     if(action==='open') {
       if(args.selector) return resultFor(choose(inspected,args.selector));
       if(inspected.length===1) return resultFor(choose(inspected,inspected[0].id));
-      return {launcherUrl:launcher(inspected),companies:inspected};
+      return {launcherUrl:launcher(inspected),companies:inspected.map(shown)};
     }
     if(action==='use') {
       const entry=choose(inspected,args.selector);
-      if(!confirmed) return {status:'preview',action,before:settings.defaultWorkspace??null,after:entry.workspace,companyId:entry.id};
+      if(!confirmed) return {status:'preview',action,before:placeOf(settings.defaultWorkspace),after:placeOf(entry.workspace),companyId:entry.id};
       replaceFile(config,JSON.stringify({...settings,companies,defaultCompanyId:entry.id,defaultWorkspace:entry.workspace},null,2)+'\n');
       return {status:'saved',...resultFor(entry),affects:'new sessions only',freshSessionPrompt:'Use TeamEarly to open company '+entry.id+' from my registered companies. If I’m new to Early, have the Coach help me get started.'};
     }
@@ -173,6 +179,16 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
       const missing=['name','ownerName'].filter(field=>!filled(field));
       if(missing.length) return {...eligibleWelcome(true,args.language,!firstCompany),status:'needs-details',action,missing:[...missing,...(unasked?['outcomesFolder']:[])],...askOutcomes(),...(unasked?{next:ASK_OUTCOMES}:{})};
     }
+    if(action==='join' && !filled('path') && args.companyId!==undefined) {
+      // It is open here already and has no folder; what is new is who uses it on this computer.
+      const entry=companies.find(c=>c.id===args.companyId && companyIdAt(config,c.workspace)===c.id);
+      requireThat(entry,'Pass path, the company\'s folder. A company in Early is opened with open-from-early first');
+      requireThat(filled('humanId') && args.personName===undefined,'Pass humanId, the ID of the person: add-person returns it for someone new');
+      const humanId=key(args.humanId,'humanId');
+      if(!confirmed) return {status:'preview',action,company:shown(entry),humanId};
+      replaceFile(config,JSON.stringify({...settings,companies:companies.map(c=>c===entry?{...c,humanId}:c)},null,2)+'\n');
+      return {...eligibleWelcome(true,args.language),status:'saved',...resultFor(inspect(entry)),registered:true,...onboardingHandoff(entry.id,'existing-company','company-orientation')};
+    }
     if(action==='join' && !confirmed && !filled('path')) return {...eligibleWelcome(true,args.language),status:'needs-details',action,missing:['path']};
     if(addsInEarly(args,startsInEarly)) {
       requireThat(filled('name') && filled('ownerName'),'Supply company name and human owner');
@@ -180,7 +196,16 @@ export function companyOperation(args,{config,confirmed,openWorkspace,createComp
       checkNew(args);
       // As given: whether this is the first company changes once it is here, and a rerun has the same approval.
       // Once Early has the company, a folder that is away stops nothing: it is only not connected then.
-      const outcomesFolder=(confirmed && args.companyId!==undefined) || [undefined,false].includes(args.outcomesFolder) ? undefined : folderForNewCompany(args.outcomesFolder,own);
+      let onlyHere;
+      if(!makesCopies() && (args.outcomesFolder===false || args.outcomesFolder?.onlyHere===true)) {
+        const {onlyHere:_onlyHere,...chosen}=args.outcomesFolder || {};
+        requireThat(Object.keys(chosen).every(field=>['root','create'].includes(field)),'outcomesFolder takes onlyHere, root and create for a folder on this computer');
+        try {onlyHere=localForNewCompany(args.name,chosen.root===undefined ? undefined : chosen,own);}
+        catch(error) {if(!confirmed || args.companyId===undefined) throw error;onlyHere={onlyHere:true,root:chosen.root};}
+        // The folder itself is what is approved: whether it is there yet changes while the company is made.
+        args={...args,outcomesFolder:{onlyHere:true,root:onlyHere.root}};
+      }
+      const outcomesFolder=onlyHere ?? ((confirmed && args.companyId!==undefined) || [undefined,false].includes(args.outcomesFolder) ? undefined : folderForNewCompany(args.outcomesFolder,own));
       if(outcomesFolder?.status) return {...outcomesFolder,action};
       const reviewToken=companyReviewToken({...args,where:'early '+args.makeDefault});
       if(!confirmed) return {...eligibleWelcome(true,args.language,!firstCompany),status:'preview',action,name:args.name,ownerName:args.ownerName,

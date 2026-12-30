@@ -1,4 +1,5 @@
 import {readWorkflowContent} from './workflow-types.mjs';
+import { onlyLoaded } from './memory.mjs';
 import { assistantSettings } from './assistant-setup.mjs';
 import { nextRecordMetadata } from './record-metadata.mjs';
 import { assistantProfile, assistantPlaybook, assistantPlaybooks, unknownWorkflowMessage } from './personal-assistant.mjs';
@@ -384,9 +385,10 @@ export function leftoverOnboardingIds(view, tasks = [], {noLongerNew = false} = 
  * Early keeps, each a normal `playbook` change for a person to approve:
  * - a paired head's own team method records that it replaces the bundled "Build and lead my team";
  * - an active onboarding workflow left over once an AI employee is no longer new is archived.
- * Pass the company's tasks. Empty once the data says the same as the lists show.
+ * Pass the company's tasks. Empty once the data says the same as the lists show. `openTasks()` returns the open ones, where
+ * `tasks` may not have them all.
  */
-export function pendingWorkflowRecords(view, tasks = []) {
+export function pendingWorkflowRecords(view, tasks = [], openTasks = () => tasks) {
   const implied = view.impliedReplacement;
   // Only a replacement the playbook check accepts: the default of the method's own category.
   const replaces = implied && view.getPlaybook(implied.playbookId)?.category &&
@@ -401,7 +403,7 @@ export function pendingWorkflowRecords(view, tasks = []) {
   const onboardingIds = onboardingIdsOf(view);
   const learningPending = pendingOnboarding(view) && tasks.some(task => task.status === 'completed' &&
     task.steps?.some(step => performed(task, step) && (step.playbookId == null || onboardingIds.has(step.playbookId))));
-  const openStep = id => tasks.some(task => task.status !== 'completed' && task.steps?.some(step =>
+  const openStep = id => openTasks().some(task => task.status !== 'completed' && task.steps?.some(step =>
     step.contributorId === view.hireId && step.status !== 'done' && step.playbookId === id));
   const archive = learningPending ? [] : [...leftoverOnboardingIds(view, tasks)].filter(id => view.activeIds.includes(id) && !openStep(id))
     .map(playbookId => ({playbookId, action:'remove',
@@ -410,7 +412,8 @@ export function pendingWorkflowRecords(view, tasks = []) {
 }
 
 export function currentPersona(repository, hire) {
-  const { revisions } = repository.load(hire.id);
+  // Its texts may not be loaded; what came with Early's list of employees has the name it goes by now.
+  const { revisions } = onlyLoaded(() => repository.load(hire.id));
   const change = revisions.findLast(entry => entry.target.kind === 'profile');
   // Profile edits and schedule labels change the AI employee as Early keeps it.
   const profileEdits = revisions.filter(entry=>['profile','schedule'].includes(entry.target.kind));

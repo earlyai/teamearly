@@ -26,8 +26,14 @@ export function storageFor(env = process.env) {
  */
 export const worksDirectly = (env = process.env) => env.EARLY_TEAMS_DIRECT === '1';
 
-/** What a command holds in memory instead of using the working copy: 1 for all of the company, or its parts as JSON. For tests only. */
-export const heldInMemory = (env = process.env) => !env.EARLY_TEAMS_IN_MEMORY ? undefined : env.EARLY_TEAMS_IN_MEMORY === '1' ? {} : { wanted: JSON.parse(env.EARLY_TEAMS_IN_MEMORY) };
+/**
+ * Whether a company that was created in Early gets a working copy when it is made or opened here. It doesn't: this computer keeps
+ * only its settings. EARLY_TEAMS_IN_MEMORY=0 is for tests of the copies that earlier builds made, which go on as they are.
+ */
+export const makesCopies = (env = process.env) => env.EARLY_TEAMS_IN_MEMORY === '0';
+
+/** What a command holds in memory instead of using a working copy that is here: 1 for all of the company, or its parts as JSON. For tests only. */
+export const heldInMemory = (env = process.env) => !env.EARLY_TEAMS_IN_MEMORY || makesCopies(env) ? undefined : env.EARLY_TEAMS_IN_MEMORY === '1' ? {} : { wanted: JSON.parse(env.EARLY_TEAMS_IN_MEMORY) };
 
 /**
  * Whether Early holds the records of this company, and the folder is only this computer's copy of them. A company

@@ -68,7 +68,7 @@ function folderName(name, { most, kind, other, reserved = [] }) {
   const plain = [...name.normalize('NFC').replace(/[<>:"/\\|?*@\p{C}\p{Zl}\p{Zp}\s]+/gu, ' ').replace(/^[\s.~]+/, '')].slice(0, most).join('').replace(/[\s.]+$/, '');
   return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(plain) || reserved.includes(plain.toLowerCase()) ? plain + ' ' + kind : plain || other;
 }
-const companyFolderName = name => folderName(name, { most: 80, kind: 'company', other: 'Company' });
+export const companyFolderName = name => folderName(name, { most: 80, kind: 'company', other: 'Company' });
 /** The folder with TeamEarly's own files in a shared folder. */
 export const OWN_FOLDER = 'early-teams';
 /** A department's folder in the company folder: its name as people see it. Short, since a path on Windows has little room. */
@@ -76,7 +76,8 @@ export const departmentFolderName = (name, functionKey) => folderName(name, { mo
 /** Whether a company that isn't one of `own` (IDs in Early) already has this as its company folder. */
 export const usedByAnother = (folder, own, { disk = DISK, flavor = path } = {}) => disk.folders(flavor.join(folder, OWN_FOLDER)).some(id => {
   if (own.includes(id)) return false;
-  try { return JSON.parse(disk.read(flavor.join(folder, OWN_FOLDER, id, 'storage.json'))).companyId === id; } catch { return false; }
+  // The second is of a folder that a company uses only on this computer.
+  return ['storage.json', 'this-computer.json'].some(name => { try { return JSON.parse(disk.read(flavor.join(folder, OWN_FOLDER, id, name))).companyId === id; } catch { return false; } });
 });
 const MOST_SUGGESTED = 3;
 
