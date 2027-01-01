@@ -235,6 +235,10 @@ export function tasksUploadUrl(mcpUrl) {
   return new URL(mcpUrl).origin + TASKS_UPLOAD_PATH;
 }
 
+/** How a call fails where there is no network, such as in Codex's sandbox. Once a call of this run was answered, it isn't that. */
+const NO_NETWORK = new Set(['EPERM', 'EACCES', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH']);
+let answered = false;
+
 /**
  * POSTs `body` to `url` with a single-use token and returns Early's parsed reply. `what` names the
  * action in errors ("save the tasks"); the token is never part of an error.
@@ -250,8 +254,9 @@ export async function postWithToken(url, token, body, what, fetchImpl = globalTh
     });
   } catch (error) {
     const timedOut = error.name === 'TimeoutError';
-    throw Object.assign(new Error('Early could not be reached to ' + what + ' (' + (timedOut ? 'timed out' : error.message) + ')'), { unreachable: true, ...(timedOut ? { timedOut } : {}) });
+    throw Object.assign(new Error('Early could not be reached to ' + what + ' (' + (timedOut ? 'timed out' : error.message) + ')'), { unreachable: true, ...(timedOut ? { timedOut } : {}), ...(!answered && NO_NETWORK.has(error.cause?.code) ? { noNetwork: true } : {}) });
   }
+  answered = true;
   let reply;
   try { reply = await response.json(); } catch { reply = null; }
   const message = typeof reply?.message === 'string' ? reply.message : Array.isArray(reply?.message) ? reply.message.join('; ') : null;

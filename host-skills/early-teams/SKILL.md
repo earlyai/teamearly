@@ -12,6 +12,8 @@ set to a single hyphen); never interpolate draft text or user input into executa
 When Node isn't found, or is older than 20, stop and say only: "TeamEarly needs Node.js 20 or newer on this computer. Install it from
 https://nodejs.org, then quit and reopen this app and ask me again." Offer to install it for them, and do that only after a yes. Never work around it.
 
+**In Codex**, when `--backend` returns `storage: "backend"`, read [Run TeamEarly in Codex](codex.md) before any other command: it replaces how to run the utility and pass data to it.
+
 **Early's single-use tokens.** A `begin_*` tool returns a token that one utility run spends. Pass it
 only inside the JSON the utility reads on standard input, piped straight to it in the same command:
 `printf '%s' '<the JSON>' | node <utility> <command> --data - …` (`printf` is a shell builtin, so
@@ -65,6 +67,11 @@ conversation: questions, previews, summaries and every persona's messages. Chang
 user asks. Commands, IDs, file paths and saved field names stay as they are; saved content keeps the
 language it was approved in. A preview of text to be saved shows that exact text; add a translation
 beside it if it helps, never instead of it.
+
+**Never guess a pronoun.** A name or a photo doesn't tell you a person's or a persona's gender. Use the
+name, or "they", for users, teammates, contacts and AI employees, unless that person or the user said
+otherwise. Where the language's grammar needs a gender, follow the user's own wording.
+
 For Hebrew coaching, follow [approved messages and Hebrew presentation](coach.md#approved-messages-and-hebrew-presentation).
 Use the approved Hebrew welcome verbatim, retaining its direction marks. For any right-to-left
 language (including Hebrew, Arabic and Persian), prefix each prose paragraph in ALL user-facing
@@ -117,7 +124,7 @@ default does not move an active session; use a fresh session to work in another 
 
 ## When a command fails
 
-For `WRITE_BLOCKED`, `WORKSPACE_LOCKED`, or a save whose dashboard wasn't refreshed, follow
+When you follow [Run TeamEarly in Codex](codex.md), start with its **When it doesn't work**. For `WRITE_BLOCKED`, `WORKSPACE_LOCKED`, or a save whose dashboard wasn't refreshed, follow
 [Troubleshooting](troubleshooting.md).
 
 ## Commands
@@ -126,7 +133,7 @@ For `WRITE_BLOCKED`, `WORKSPACE_LOCKED`, or a save whose dashboard wasn't refres
 | --- | --- |
 | company | Follow [Manage companies](companies.md): list, add, join, use (switch) and open. |
 | create-company | Follow [Manage companies: Create](companies.md#create). |
-| rename-company | Show the current and new name, then save the new name with rename-company after approval. The company ID and records stay the same. With `storage: "backend"`, follow [Company in Early](early-company.md). |
+| rename-company | Preview the new name with rename-company, show the current and new name, and ask (in Codex, an exact new name can be the yes: see [Codex](codex.md)). After their yes, save it with the same command, its `reviewToken` and `--confirm`. The company ID and records stay the same. With `storage: "backend"`, follow [Company in Early](early-company.md). |
 | company-workspace | workspace shows the active path and default; workspace-use selects for this conversation; workspace-set-default saves a future default. Use workspace-timezone to view or preview the reporting time zone for that workspace. Save a reviewed time zone with its review token and `--confirm`. For an explicit migration request, follow [Organization layout](organization-layout.md). Changes need confirmation. |
 | dashboard | With `active.webUrl`, reply with that link only; there is nothing to refresh. Otherwise: On refresh, check [Workflow classification](workflow-migration.md) and its hidden-workflow records without blocking the dashboard. Show the selected workspace's dashboard/index.html if it exists. If missing or the user requests a refresh, preview the generated dashboard and team indexes and use refresh-dashboard after approval. Every refresh, including refreshes after workspace saves, checks the published manifest via GitHub CLI with a bounded timeout. If unavailable, the dashboard reports that the check failed instead of displaying a cached version as current. |
 | company-onboard | Review, add or refresh company knowledge. Follow [Onboard company context](company-onboard.md). Route an existing department to `department onboard`. |
@@ -161,9 +168,9 @@ a save step names one of its procedures.
 Run the bundled utility with `--update` (no workspace). It returns `updatable`, the `current` build and
 the host commands as argument lists. Run them as given with no shell interpolation: Claude Code runs
 both `claude` lists in order; Codex runs both `codex` lists. If `updatable` is false, show the
-`reason` and stop. After a successful update, tell the user to run `/reload-plugins` (Claude Code) to
-load the new build in this session, or to start a new session (Codex), then run the version command
-to confirm. A session-start or prompt notice that a newer build exists is information only: mention it
+`reason` and stop. For which `codex` to run, see [Connect to your Early account](early-account.md). After a successful
+update, tell the user what its `followUp` says, then run the version command to confirm (in Codex, in
+the new chat). In Codex, never mention `/reload-plugins`. A session-start or prompt notice, or an `update` in a result, that a newer build exists is information only: mention it
 once at a natural point and update only when the user agrees.
 
 ## Onboard company context

@@ -179,11 +179,11 @@ export function qaLabel(info) {
   return 'TeamEarly ' + build + (info.version ? ', after release ' + info.version : '') + '.';
 }
 
-export function updateNotice(info, latest) {
+export function updateNotice(info, latest, codex = false) {
   const what = latest.commit
     ? 'A newer TeamEarly QA build is available (' + shortCommit(latest.commit) + ').'
     : 'A newer version of TeamEarly is available (' + latest.version + ').';
-  return what + ' Run /teamearly:update, or ask Claude to update it.';
+  return what + (codex ? ' Ask me to update it.' : ' Run /teamearly:update, or ask Claude to update it.');
 }
 
 /**
@@ -251,29 +251,11 @@ export function handleHook(event, input, pluginRoot, deps = {}) {
     }
   }
 
-  if (info.installed && (info.installed.commit || info.installed.version)) {
-    const state = readState(file);
-    const sameChannel = state.channel === info.channel;
-    if (!sameChannel || !(now - (state.checkedAt ?? 0) < CHECK_INTERVAL[event])) {
-      let latest = sameChannel ? state.latest : undefined;
-      try {
-        latest = fetch(pluginRoot, info.channel) ?? latest;
-      } catch {
-        // Offline or no access: keep what we knew and try again after the interval.
-      }
-      Object.assign(state, { channel: info.channel, checkedAt: now, latest });
-    }
-    const sessionId = typeof input?.session_id === 'string' ? input.session_id : '';
-    const latestKey = state.latest?.commit ?? state.latest?.version;
-    const sessions = state.sessions && typeof state.sessions === 'object' ? state.sessions : {};
-    if (isNewer(info.installed, state.latest) && sessions[sessionId] !== latestKey) {
-      messages.push(updateNotice(info, state.latest));
-      context.push('A newer TeamEarly build is available. Do not interrupt the current work for it. ' +
-        'If the user wants to update, follow the /teamearly:update workflow.');
-      sessions[sessionId] = latestKey;
-    }
-    state.sessions = Object.fromEntries(Object.entries(sessions).slice(-REMEMBERED_SESSIONS));
-    writeState(file, state);
+  const latest = newBuild(info, event, input?.session_id, pluginRoot, { now, fetch, file });
+  if (latest) {
+    messages.push(updateNotice(info, latest));
+    context.push('A newer TeamEarly build is available. Do not interrupt the current work for it. ' +
+      'If the user wants to update, follow the /teamearly:update workflow.');
   }
 
   if (event === 'SessionStart' && ownId(info) === NEW_ID) {
@@ -313,6 +295,67 @@ export function handleHook(event, input, pluginRoot, deps = {}) {
   };
 }
 
+/** The newest build, when it is newer than this one and this conversation was not told of it yet. Checks at most once per interval. */
+function newBuild(info, event, conversation, pluginRoot, { now, fetch, file }) {
+  if (!info.installed?.commit && !info.installed?.version) return undefined;
+  const state = readState(file);
+  const sameChannel = state.channel === info.channel;
+  if (!sameChannel || !(now - (state.checkedAt ?? 0) < CHECK_INTERVAL[event])) {
+    let latest = sameChannel ? state.latest : undefined;
+    try {
+      latest = fetch(pluginRoot, info.channel) ?? latest;
+    } catch {
+      // Offline or no access: keep what we knew and try again after the interval.
+    }
+    Object.assign(state, { channel: info.channel, checkedAt: now, latest });
+  }
+  const sessionId = typeof conversation === 'string' ? conversation : '';
+  const latestKey = state.latest?.commit ?? state.latest?.version;
+  const sessions = state.sessions && typeof state.sessions === 'object' ? state.sessions : {};
+  const tell = isNewer(info.installed, state.latest) && sessions[sessionId] !== latestKey;
+  if (tell) sessions[sessionId] = latestKey;
+  state.sessions = Object.fromEntries(Object.entries(sessions).slice(-REMEMBERED_SESSIONS));
+  writeState(file, state);
+  return tell ? state.latest : undefined;
+}
+
+/**
+ * Codex runs none of our hooks (hooks/codex.json), so there the first command of a conversation brings the update notice.
+ * Undefined elsewhere, and when there is nothing to tell. Being signed out needs no notice: every command says so itself.
+ */
+export function codexNotice(pluginRoot, deps = {}) {
+  const env = deps.env ?? process.env;
+  if (!env.CODEX_THREAD_ID) return undefined;
+  try {
+    const info = buildInfo(pluginRoot, env);
+    const latest = newBuild(info, 'SessionStart', env.CODEX_THREAD_ID, pluginRoot,
+      { now: deps.now ?? Date.now(), fetch: deps.fetch ?? fetchLatest, file: deps.stateFile ?? stateFile(env) });
+    return latest && { notice: updateNotice(info, latest, true), next: 'Do what the user asked first. Then tell them this once, and update only when they agree.' };
+  } catch {
+    return undefined; // Advisory only, like the hook.
+  }
+}
+
+/** The program of the Codex this runs in, by its full path: on PATH, beside the tools Codex adds to PATH, or in the ChatGPT app. */
+export function codexProgram(env = process.env, platform = process.platform, exists = fs.existsSync) {
+  if (platform === 'win32') return undefined; // There the instructions look it up.
+  const folders = (env.PATH ?? '').split(':').filter(folder => folder.startsWith('/'));
+  return [
+    ...folders.map(folder => path.posix.join(folder, 'codex')),
+    ...folders.filter(folder => path.posix.basename(folder) === 'codex-path').map(folder => path.posix.join(folder, '..', 'bin', 'codex')),
+    ...(platform === 'darwin' ? ['/Applications', env.HOME && path.posix.join(env.HOME, 'Applications')].filter(Boolean)
+      .map(folder => path.posix.join(folder, 'ChatGPT.app/Contents/Resources/codex-cli/bin/codex')) : [])
+  ].find(file => exists(file));
+}
+
+/** In Codex, the command lists that run `codex` name its program by full path: the plain name can be missing or another program. */
+export function withCodexProgram(lists, env = process.env, find = codexProgram) {
+  const program = env.CODEX_THREAD_ID && find(env);
+  if (!program) return lists;
+  const named = list => list.map((part, index) => index === 0 && part === 'codex' ? program : part);
+  return { ...lists, codex: Array.isArray(lists.codex) ? lists.codex.map(named) : Object.fromEntries(Object.entries(lists.codex).map(([key, list]) => [key, named(list)])) };
+}
+
 /** The host commands that update this install, or an explanation when it cannot update itself. */
 export function updatePlan(pluginRoot, env = process.env) {
   const info = buildInfo(pluginRoot, env);
@@ -334,6 +377,6 @@ export function updatePlan(pluginRoot, env = process.env) {
       ['codex', 'plugin', 'marketplace', 'upgrade', installed.marketplace],
       ['codex', 'plugin', 'add', id]
     ],
-    followUp: 'Run /reload-plugins to load the new build in this session, or start a new session.'
+    followUp: env.CODEX_THREAD_ID ? 'Start a new chat to use the new build.' : 'Run /reload-plugins to load the new build in this session, or start a new session.'
   };
 }

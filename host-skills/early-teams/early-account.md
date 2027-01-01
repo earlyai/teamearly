@@ -14,9 +14,10 @@ interpolation. Never ask for, show or store tokens, and never edit host settings
 To the user there is only Early: never mention an environment, a channel or a
 server URL.
 
-**Which `codex` to run.** In Codex, before the first `codex` command of a chat, look up the program's full path **inside the sandbox**: on Windows
+**Which `codex` to run.** In Codex, the `codex` lists of `--backend` and `--update` start with the program's full path, also when it is only in the
+ChatGPT app. When they start with plain `codex`, look the path up first, **inside the sandbox**: on Windows
 `(Get-Command codex).Source` in PowerShell, on macOS and Linux `command -v codex`. Then run every `codex.…` list
-**outside the sandbox**, with that path in place of `codex` (in PowerShell: `& "<path>" mcp …`): inside, `codex.get` and `codex.list` can miss a server that
+**outside the sandbox**, with that full path (in PowerShell: `& "<path>" mcp …`): inside, `codex.get` and `codex.list` can miss a server that
 exists. Never run plain `codex` there: it can be another, older program, or none. If the lookup finds nothing, do the same lookup outside the sandbox. Say that TeamEarly needs Codex 0.142 or newer, and to
 update it first, only when both find nothing, or when the program at that path doesn't know `mcp get`, `mcp add`, `mcp login` or `--oauth-client-id`.
 Say nothing about the lookup.

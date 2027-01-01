@@ -1,0 +1,4 @@
+{
+  "description": "None for Codex: it skips hooks until the user trusts them, and forgets that at every update.",
+  "hooks": {}
+}

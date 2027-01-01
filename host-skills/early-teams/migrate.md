@@ -38,7 +38,7 @@ Run `migrate-preview`, and read `get_company` with `ifExists: true` and, for a l
 | What you find | What to do |
 | --- | --- |
 | Linked, and its company was deleted | "<name> was deleted for your team, so it can't be moved. The folder on this computer keeps working." Stop |
-| The team has a company | It can be the one that this move made before it stopped, so say nothing yet: run `migrate-start` with the signed-in email as `account`. With `startedHere: true`, continue the move as said below this table. Otherwise read **You already have a company** below: nothing moves |
+| The team has a company | It can be the one that this move made before it stopped, so say nothing yet: run `migrate-start` with the signed-in email as `account`. With `startedHere: true`, go on as said below this table, still without a word about it. Otherwise read **You already have a company** below: nothing moves |
 | Linked, and its company is archived | Ask **Create it**, with `archived: true` in `migrate-start`, whoever owned that company |
 | Linked to any other company | "The company this folder belongs to isn't available to your account." Offer to move it as a new company. After a yes to that, go on as if it were not linked, with `asNew: true` |
 | Not linked, and the team has no company | Ask **Create it** |
@@ -59,7 +59,7 @@ came from this folder at an earlier sign-in, and also when the user insists. Whe
 Before refusing or asking **Create it**, run `migrate-start` with the signed-in email as `account`, and `asNew` or `archived` where the table says so; it only prepares, and sends nothing.
 When it returns `startedHere: true`, the user already approved this move, whatever the table says about a company in Early: that is the one this move made.
 An error that the folder already has a company in Early confirms that it can't move.
-Go to step 4 without the question; once its call answers `resumed`, say "Continuing the move of <name>."
+Go to step 4 without the question, and say only "Checking with Early…": the company it made may be archived since, and then this is a new move. Only once its call answers `resumed`, say "Continuing the move of <name>."
 
 ## 3. One question
 

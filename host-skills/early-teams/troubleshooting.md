@@ -6,7 +6,8 @@ user only when they must act, in one sentence.
 
 ## `WRITE_BLOCKED`
 The host didn't let TeamEarly write to `folder` (for example Codex's sandbox, which only allows the
-project folder).
+project folder). In Codex, when `--backend` returns `storage: "backend"`, follow
+[Run TeamEarly in Codex](codex.md) instead of this section.
 - `saved: false`: nothing was written. Run the same command again once, at once and with no message
   first, asking the host for permission. Codex: `sandbox_permissions: "require_escalated"` with the
   justification "Allow TeamEarly to save its settings in <folder>?". Claude: the normal approval prompt.

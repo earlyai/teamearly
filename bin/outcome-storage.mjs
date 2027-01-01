@@ -13,6 +13,7 @@ import {nextRecordMetadata} from './record-metadata.mjs';
 import {knowledgeStorageLabelProblem,normalizedName} from './early-limits.mjs';
 import {driveName,findDrives,realFolder,takesFiles,teamFolder} from './shared-drives.mjs';
 import {keptInEarly} from './backend.mjs';
+import {approvedOf,chosenAddress,isAddress} from './drive-links.mjs';
 import {sharedPathProblem} from './shared-path.mjs';
 import {isMovedPlace,isPrevious,movedGuard,movedPlaceId} from './moved-folder.mjs';
 
@@ -226,10 +227,10 @@ export function outcomeStorageSettings(data,fn) {
     (saved.defaultStorageId===null || saved.locations.some(v=>v.id===saved.defaultStorageId)), 'Invalid outcome storage metadata');
   return saved;
 }
-/** Where a location is in the team's drive, {path, drive}, when Early has that and it can be used here. */
-const sharedPlace=({path:shared,drive}={})=>!sharedPathProblem(shared) && typeof drive==='string' && drive ? {path:shared,drive} : {};
+/** Where a location is in the team's drive, {path, drive, address?}, when Early has that and it can be used here. */
+const sharedPlace=({path:shared,drive,address}={})=>!sharedPathProblem(shared) && typeof drive==='string' && drive ? {path:shared,drive,...(isAddress(address,drive) ? {address} : {})} : {};
 /**
- * The company's own shared folders for outcomes, [{id, path, drive, default}], as Early last listed them; undefined when it
+ * The company's own shared folders for outcomes, [{id, path, drive, address?, default}], as Early last listed them; undefined when it
  * never did here. Early's list is kept whole in company.json, since it is sent back whole. A place whose path can't be used
  * here has none, and the user picks its folder.
  */
@@ -242,12 +243,12 @@ function companyPlace(company,storageId) {
   if(storageId===THIS_COMPUTER) return isWithoutFolder(company) ? {kind:'local',id:THIS_COMPUTER,name:'the folder for outcomes on this computer',label:'Only on this computer'} : undefined;
   const found=companyLocations(company)?.find(v=>v.id===storageId);
   if(!found) return undefined;
-  const {id,path:shared,drive}=found;
-  return {kind:'company',id,...(shared ? {path:shared,drive,name:'"'+shared+'" in '+driveName(drive),label:shared+' ('+driveName(drive)+')'}
+  const {id,path:shared,drive,address}=found;
+  return {kind:'company',id,...(shared ? {path:shared,drive,...(address ? {address} : {}),name:'"'+shared+'" in '+driveName(drive),label:shared+' ('+driveName(drive)+')'}
     : {name:'the company\'s outcomes folder',label:'Company outcomes folder'})};
 }
 /**
- * A place for outcomes by its ID, the company's or this department's: {kind, id, label, name, path?, drive?, functionKey?},
+ * A place for outcomes by its ID, the company's or this department's: {kind, id, label, name, path?, drive?, address?, functionKey?},
  * or undefined. `label` is for a list, and `name` for a sentence. Neither ever has a path of this computer.
  */
 export function storagePlace(data,company,functionKey,storageId) {
@@ -464,7 +465,7 @@ export function outcomeStorageDisplayRoot(companyId,storageId) {
  * file and this computer's connection are written around the save (see company-folder.mjs). `driveRoot: null` leaves it out.
  */
 export function configureOutcomeStorage(data,company,org,args,{inEarly,shares=false}={},locked=false) {
-  requireThat(Object.keys(args).every(k=>['functionKey','root','driveRoot','label','storageId','actorId','reviewToken'].includes(k)), 'Unknown outcome storage field');
+  requireThat(Object.keys(args).every(k=>['functionKey','root','driveRoot','address','label','storageId','actorId','reviewToken'].includes(k)), 'Unknown outcome storage field');
   const fn=key(args.functionKey);
   requireThat(org.teams.some(t=>t.functionKey===fn),'Department does not exist');
   const saved=outcomeStorageSettings(data,fn),binding=args.storageId!==undefined;
@@ -483,6 +484,7 @@ export function configureOutcomeStorage(data,company,org,args,{inEarly,shares=fa
   const team=root && !binding && shares && args.driveRoot!==null ? teamFolder({root:args.root,driveRoot:args.driveRoot}) : undefined;
   if(team?.status) return team;
   requireThat(team || args.driveRoot===undefined || args.driveRoot===null,'driveRoot is only for choosing a folder that the team shares');
+  requireThat(team || args.address===undefined,'address is only for a folder that the team shares');
   requireThat(!team || takesFiles(root),'This folder takes no files from this computer. Choose one that you can edit. Nothing was changed');
   // Without a drive, only the folder that is connected now stays the same storage: a copy of it has the same ID file.
   const kept=root && !binding && shares && !team ? before.locations.find(v=>companyBindings[v.id]===root && isStorageHere(root,data,company,fn,v.id) && isWhereTheTeamHasIt(company,{id:v.id,...sharedPlace(v)},root,local)) : undefined;
@@ -499,10 +501,12 @@ export function configureOutcomeStorage(data,company,org,args,{inEarly,shares=fa
   if(args.reviewToken!==undefined && !locked) {
     return withCompanyConfigLock(configFile(),()=>configureOutcomeStorage(data,company,org,args,{inEarly,shares},true));
   }
-  const reviewToken=digest(json([company.id,fn,binding?selected:before,args.actorId??null,args.storageId??null,root,label,companyBindings,...(team ? [team,before.locations.find(v=>v.id===already)?.id ?? null] : [])]));
-  const place=team ? {path:team.path,drive:team.drive} : sharedPlace(kept);
+  const {tries,...asks}=team ? chosenAddress(company,team,args.address,before.locations.find(v=>v.id===already)) : {tries:[undefined]};
+  const tokenOf=link=>digest(json([company.id,fn,binding?selected:before,args.actorId??null,args.storageId??null,root,label,companyBindings,...(team ? [team,before.locations.find(v=>v.id===already)?.id ?? null] : []),...(link===undefined ? [] : [link])]));
+  const link=approvedOf(tries,tokenOf,args.reviewToken),reviewToken=tokenOf(link);
+  const place=team ? {path:team.path,drive:team.drive,...(link ? {address:link} : {})} : sharedPlace(kept);
   if(args.reviewToken===undefined) return {status:'preview',before,after:{scope:binding?'local binding':'new outcomes',root,label,...(place.path ? {...place,driveName:driveName(place.drive)} : {})},
-    ...(team ? {onThisComputer:{root,driveRoot:team.driveRoot},notes:['whole-team','drafts-visible',...(before.locations.some(v=>v.id!==already) ? ['files-stay'] : []),...(team.personal ? ['personal-area'] : []),...(isUnseenMove(company,before.locations.find(v=>v.id===already),team,local) ? ['teammates-not-asked'] : [])]} : root && !binding && shares && !kept ? {notes:['each-teammate-picks']} : {}),reviewToken};
+    ...asks,...(team ? {onThisComputer:{root,driveRoot:team.driveRoot},notes:['whole-team','drafts-visible',...(before.locations.some(v=>v.id!==already) ? ['files-stay'] : []),...(team.personal ? ['personal-area'] : []),...(isUnseenMove(company,before.locations.find(v=>v.id===already),team,local) ? ['teammates-not-asked'] : [])]} : root && !binding && shares && !kept ? {notes:['each-teammate-picks']} : {}),reviewToken};
   requireThat(args.reviewToken===reviewToken,'Outcome storage changed; preview and approve again');
   const storageId=binding?selected.id:root?already ?? id('storage'):null;
   // One that is kept is connected already, and what was noted for it stays.
@@ -513,14 +517,14 @@ export function configureOutcomeStorage(data,company,org,args,{inEarly,shares=fa
   }
   if(binding) return {status:'saved',storageId,scope:'local binding'};
   // The head chose this default here: it goes to Early at the next sign-in, until Early has it.
-  const added=root ? {id:storageId,label,...(team ? {path:team.path,drive:team.drive} : {})} : undefined;
+  const added=root ? {id:storageId,label,...(team ? {...place,address:place.address} : {})} : undefined;
   const chosen={format:'early-teams-outcome-storage',defaultStorageId:storageId,
     locations:already ? before.locations.some(v=>v.id===already) ? before.locations.map(v=>v.id===already ? {...v,...added} : v) : [...before.locations,added] : [...before.locations,...(added ? [added] : [])],defaultPending:true,
     ...(before.earlyDefaultStorageId!==undefined?{earlyDefaultStorageId:before.earlyDefaultStorageId}:{}),recordMetadata:nextRecordMetadata(before.recordMetadata?before:undefined)};
   // In a company kept in Early this is written only once Early has it, so nothing waits to be sent.
   const after=inEarly===undefined ? chosen : {...agreedSettings(chosen,locationsOf(chosen)),recordMetadata:chosen.recordMetadata};
   data.write(settingsPath(fn),json(after));
-  return {status:'saved',...after,...(team ? {functionKey:fn,storageId,path:team.path,drive:team.drive,onThisComputer:{root,driveRoot:team.driveRoot}} : root && !kept ? {functionKey:fn,storageId,onThisComputer:{root}} : {})};
+  return {status:'saved',...after,...(team ? {functionKey:fn,storageId,path:team.path,drive:team.drive,...(link===undefined ? {} : {address:link}),onThisComputer:{root,driveRoot:team.driveRoot}} : root && !kept ? {functionKey:fn,storageId,onThisComputer:{root}} : {})};
 }
 /** The folder this company was in before it moved to Early, when this computer has it; files that are not in Early stay there. */
 export function previousWorkspaceOf(root,companyId) {

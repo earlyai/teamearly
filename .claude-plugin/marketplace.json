@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "teamearly",
-      "version": "0.3.80",
+      "version": "0.3.81",
       "description": "Hire and manage AI employees for your company with your Early account. After installing, start a new session and say \"Create my TeamEarly company\".",
       "source": "./",
       "category": "productivity"

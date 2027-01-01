@@ -10,6 +10,7 @@ import {digest,json,key,readConfig,requireThat,staging,store} from './store.mjs'
 import {shownFolder} from './this-computer.mjs';
 import {configFile,OLDER_FOLDER,outputContentStore,placeIdOf,storagePlace,THIS_COMPUTER} from './outcome-storage.mjs';
 import {forgetPlacement,placedByApprover,rememberFolder,rememberPlacement,toPlace,waitingToPlace} from './placements.mjs';
+import {keepsAddresses} from './drive-links.mjs';
 import {destination} from './outcome-connect.mjs';
 import {isWorkingOutput} from './output-kind.mjs';
 import {departments} from './organization.mjs';
@@ -459,7 +460,7 @@ function locationHere(where,entry) {
 }
 /**
  * The folder that has an outcome's files, as Early keeps it: {folder, names}, with the department's folder first and the names
- * its outcome.json lists. Null when it has none to tell: only a link, or files in TeamEarly's own folder, which nobody
+ * its outcome.json lists; `at` is the folder here, and `inGoogle` says that Early takes its ID in Google Drive. Null when it has none to tell: only a link, or files in TeamEarly's own folder, which nobody
  * looks in. Undefined when this computer can't tell, such as before they are placed.
  */
 export function placedFolder(data,entry) {
@@ -475,7 +476,8 @@ export function placedFolder(data,entry) {
   if(!found) return undefined;
   const names=(Array.isArray(found.manifest?.files) ? found.manifest.files : []).flatMap(file=>[file?.name,file?.source]).filter(name=>typeof name==='string');
   if(!names.length || found.base===where.old?.base) return null;
-  return {folder:[found.base.at(-1),...groupParts,location.name].join('/').normalize('NFC'),names};
+  return {folder:[found.base.at(-1),...groupParts,location.name].join('/').normalize('NFC'),names,at:path.join(where.target.root,...found.base,...groupParts,location.name),
+    ...(keepsAddresses(company) && storagePlace(data,company,entry.dir[1],storageId)?.drive==='google-drive' ? {inGoogle:true} : {})};
 }
 /** The same with `folder`, where its files are on this computer. */
 function placementHere(data,entry,companyId,revision) {

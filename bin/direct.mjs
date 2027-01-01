@@ -42,7 +42,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * `departments` is where Early says each one keeps its files, and `chosen` the {functionKey, root} the user
  * approved for one department's knowledge: nothing else may replace a place a teammate chose. `brief` is the
  * department whose brief is saved: it belongs where Early says, even when none of the records shows a difference.
- * `place` is the shared path just chosen for a department's outcomes, {functionKey, storageId, path, drive}: the records
+ * `place` is the shared path just chosen for a department's outcomes, {functionKey, storageId, path, drive, address?}: the records
  * never have one, so that nothing else sends a path that a teammate changed since.
  */
 export function changedRecords({ before, after, rows, departments = {}, chosen, brief, place, hidden }) {
@@ -60,7 +60,7 @@ export function changedRecords({ before, after, rows, departments = {}, chosen, 
     const settings = same(old?.ifMissing, record.ifMissing) ? {}
       : Object.fromEntries(Object.keys({ ...old?.ifMissing, ...record.ifMissing }).map(field => [field, record.ifMissing?.[field] ?? null]));
     if (record.kind === 'department' && place?.path && place.functionKey === record.key) {
-      settings.outcomeStorage = record.ifMissing.outcomeStorage.map(item => item.id === place.storageId ? { ...item, path: place.path, drive: place.drive } : item);
+      settings.outcomeStorage = record.ifMissing.outcomeStorage.map(item => item.id === place.storageId ? { ...item, path: place.path, drive: place.drive, ...(place.address === undefined ? {} : { address: place.address }) } : item);
     }
     const inEarly = record.kind === 'department' ? departments[record.key]?.knowledgeStorage : undefined, mine = record.ifMissing?.knowledgeStorage;
     if (inEarly !== undefined && mine !== undefined && knowledgePlace(mine) !== knowledgePlace(inEarly)) {
@@ -291,10 +291,11 @@ export async function saveDirectly({ operation, attempt, read, rowsNow, chosen, 
   }
 }
 
-/** A department's places for outcomes, after Early saved them: it keeps the shared path of one that was sent without it. */
+/** A department's places for outcomes, after Early saved them: it keeps the shared path of one that was sent without it, and the address as long as the folder is the same. */
 const withPaths = (known, sent) => Array.isArray(sent) ? sent.map(place => {
-  const { path: shared, drive } = 'path' in place ? place : known?.find?.(({ id }) => id === place.id) ?? {}, { path: _path, drive: _drive, ...rest } = place;
-  return shared ? { ...rest, path: shared, drive } : rest;
+  const was = known?.find?.(({ id }) => id === place.id) ?? {}, { path: shared, drive } = 'path' in place ? place : was, { path: _path, drive: _drive, address: sent, ...rest } = place;
+  const address = sent === undefined && was.path === shared && was.drive === drive ? was.address : sent;
+  return shared ? { ...rest, path: shared, drive, ...(address ? { address } : {}) } : rest;
 }) : sent;
 /** Where Early keeps each department's files, after it saved these records. */
 const withStorage = (departments, records) => records.filter(({ kind }) => kind === 'department').reduce((all, { data }) => {

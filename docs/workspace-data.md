@@ -661,9 +661,16 @@ Only the recorded head or CEO changes the shared default. Binding only changes l
 
 **Shared paths.** In a company opened from Early, a location can also have `path` and `drive`: where it
 is below the team's drive, the same for everyone (`Files/Marketing`, `onedrive`), as Early keeps it. The
-company's own shared folders are in `company.json` as `outcomeStorage` (`[{id, path, drive, default}]`),
+company's own shared folders are in `company.json` as `outcomeStorage` (`[{id, path, drive, address, default}]`),
 exactly as Early listed them. Nothing here holds a path on someone's computer. When Early stops
 returning these fields, what is known here stays; a list it does return replaces it, also an empty one.
+`address` is optional: the folder's own web address in Google Drive or SharePoint, so that Early's website can
+open it. It is found when the folder is chosen (Google's ID of the folder, or where OneDrive on Windows says the
+library is synced from) or pasted, and saved in one form only; see `bin/drive-links.mjs`. It and `driveFolder` below
+are sent only while Early says `outcomeAddressSupported`, which is kept in `company.json`. A check asks who may
+change the folder about it (`addLink`) until there is an address or they skip it. `outcomeLinksSkipped[companyId]` in the
+user's config lists the storage IDs that they skipped, on this computer only. `outcomeLinksAsked`, which an earlier build
+wrote before the user had answered, isn't read any more.
 The rules for a path are in `bin/shared-path.mjs`, and Early checks the same ones. On
 each computer, `driveStarts[companyId]` in the user's config lists where their drives start
 (`[{drive, root}]`), and `outcomeStorage[companyId][storageId]` is the connected folder, or `null` when
@@ -727,7 +734,7 @@ Company workspace/
 User-local config.json
   outcomeStorage[companyId][storageId] -> local folder
 placements/<companyId>/<outputId>.json   # beside config.json: an approved version this computer still has to place
-outcome-folders/<companyId>/<outputId>.json   # beside config.json: a placed outcome whose task may not name its folder yet
+outcome-folders/<companyId>/<outputId>.json   # beside config.json: a placed outcome whose task may not name its folder, or the folder's Google ID, yet
 
 Separate folder/
   early-teams/<companyId>/<department>/outcomes/<storageId>/storage.json
@@ -757,6 +764,9 @@ that is only a link, or whose files are in a department storage folder or in the
 find the folder keeps the saved one while the result and its file names are the same. Placement runs after
 the save, so when the folder is new or another one, the command saves the task once more, without
 activity. What fails there never fails the command, and the next command that places outcomes tries again.
+In Google Drive the task also has `outcome.driveFolder`, `{id, folder}`: the folder's ID, and the `folder` it was read for.
+Google gives a new folder its ID some seconds late. The folder is then saved without it, and the note stays until
+a later command that saves something finds the ID. Nothing waits for it, and commands that only read don't send it.
 `outcomeHistory` has no folder, and older finished tasks get none until they are saved again.
 
 In a company opened from Early, an outcome in a department storage folder is placed only by the

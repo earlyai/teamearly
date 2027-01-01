@@ -23,8 +23,9 @@ access, a token or an ID. Say that the company is created only after `saved`.
    - **Another folder:** get its absolute path, and pass `create:true` only when it isn't there and they want it made. For `needs-drive-root` and what to say about `notes`, follow [Choose the folder](shared-outcomes.md#choose-the-folder).
    - **"Only on this computer":** pass `outcomesFolder:false`; the preview suggests a folder in their Documents. When they want another one, pass `{onlyHere:true, root, create?}` instead. It is a good answer: never argue or warn again.
 
-   Then preview again with their answers, pass the same `outcomesFolder` in every later run, and ask before saving, as [Manage companies: Create](companies.md#create) says. Show the name, the owner and one line for the company folder:
-   "Company folder: <place>", with "(a new folder)" for `isNew`, also for one only on this computer; then a short line for each of `drafts-visible`, `personal-area` and `check-shared` ("Check that this folder is shared with your team.") in `notes`.
+   Then preview again with their answers, pass the same `outcomesFolder` in every later run, with the `address` that the preview shows in it, if any, and ask before saving, as [Manage companies: Create](companies.md#create) says. Show the name, the owner and one line for the company folder:
+   "Company folder: <place>", with "(a new folder)" for `isNew`, also for one only on this computer; then a short line for each of `drafts-visible`, `personal-area` and `check-shared` ("Check that this folder is shared with your team.") in `notes`,
+   and for an `address` "Check that this opens the same folder: <link>", with the address as a link.
    It is the root for the whole company, not a place for one kind of file, but never say that everything is there. Show no other folder. The question also says that everyone on their
    Early team will get this company, and that the signed-in account owns it.
 4. **After the yes** in their next message, run the same command with `--confirm`, the preview's `reviewToken` and `account` (the email from `whoami`). When `create_company` takes

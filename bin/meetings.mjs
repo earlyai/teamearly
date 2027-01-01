@@ -51,7 +51,9 @@ export function meetingMetadata(value) {
 const SOURCE = 'meeting-source:', RECORD_MAX = 262144; // Early's own limit for one meeting
 /** What a task's step has as its input, instead of a link that would tell which meeting it is. */
 export const meetingInput = sourceKey => SOURCE+digest(text(sourceKey,'Stable source key').trim());
-export const isMeetingStep = step => (step.inputs ?? []).some(input=>typeof input === 'string' && input.startsWith(SOURCE));
+/** A step's inputs as a list: version 0.3.80 and earlier kept a text when that was sent. */
+const inputsOf = step => [step.inputs ?? []].flat();
+export const isMeetingStep = step => inputsOf(step).some(input=>typeof input === 'string' && input.startsWith(SOURCE));
 /** What the result of such a step is called, and all that its file says: that can end up on the task, which the whole company sees. */
 export const MEETING_RESULT = 'Meeting analysis', MEETING_RESULT_TEXT = 'The analysis is saved with the meeting.\n';
 export const REFUSED_MEETING = {category_in_use:'A saved meeting uses this category, so it has to stay. You may not be able to see that meeting. Nothing was saved',
@@ -669,7 +671,7 @@ function operate(command,args,data,org,early) {
       step.contributorId===input.contributorId && org.hires.some(h=>h.id===input.contributorId && !h.retiredAt) &&
       step.dependsOn.every(dep=>task.steps.some(s=>s.id===dep && s.status==='done')),
       'Choose the active assigned persona work step with finished dependencies');
-    requireThat(Array.isArray(step.inputs) && step.inputs.includes(early ? meetingInput(sourceKey) : sourceKey),
+    requireThat(inputsOf(step).includes(early ? meetingInput(sourceKey) : sourceKey),
       early ? 'The approved step needs the input that meeting-source gives for this meeting, not its link' : 'Meeting source key must match an input on the approved step');
     stepId=step.id; contributorId=step.contributorId;
   } else {

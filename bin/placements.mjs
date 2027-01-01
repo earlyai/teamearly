@@ -39,9 +39,15 @@ const folderNotesOf = (config, companyId) => path.join(path.dirname(config), 'ou
 /** The outcomes placed here whose tasks may not name their folder yet. */
 export const foldersToTell = (config, companyId) => notesIn(folderNotesOf(config, companyId));
 
-export function rememberFolder(config, companyId, outputId) {
+/** `waitsAt` is the folder here whose ID in Google Drive isn't there yet; everything else of the outcome is told. */
+export function rememberFolder(config, companyId, outputId, waitsAt) {
   fs.mkdirSync(folderNotesOf(config, companyId), { recursive: true, mode: 0o700 });
-  replaceFile(path.join(folderNotesOf(config, companyId), key(outputId) + '.json'), json({}));
+  replaceFile(path.join(folderNotesOf(config, companyId), key(outputId) + '.json'), json(waitsAt ? { waitsAt } : {}));
+}
+
+/** The folder that this outcome's note waits for, or undefined. */
+export function folderWaitsAt(config, companyId, outputId) {
+  try { return readConfig(path.join(folderNotesOf(config, companyId), key(outputId) + '.json')).waitsAt; } catch { return undefined; }
 }
 
 export const forgetFolder = (config, companyId, outputId) => fs.rmSync(path.join(folderNotesOf(config, companyId), key(outputId) + '.json'), { force: true });

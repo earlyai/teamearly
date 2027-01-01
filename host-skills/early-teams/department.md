@@ -159,7 +159,7 @@ this company's", the person who connected it first needs to update TeamEarly and
 company; never edit an ID file to get past this. When it belongs to the company as it was before it
 moved to Early as a new one, offer to choose a new outcomes folder for the department.
 
-In a company kept in Early, a folder in a shared drive gets a path that is the same for everyone, so teammates connect it without looking for it. Show the preview's `after.path` and `notes` as
+In a company kept in Early, a folder in a shared drive gets a path that is the same for everyone, so teammates connect it without looking for it. Ask for the address when the preview has `askAddress`, and show its `after.path`, `after.address` and `notes`, as
 [Choose the folder](shared-outcomes.md#choose-the-folder) says. Choosing a folder that the department already has keeps it the same folder: do that to add the shared path, or after the team moved it.
 Teammates connect a department's folder as
 [The team's shared outcomes folder](shared-outcomes.md) says; the last row above does the same for one folder.

@@ -22,9 +22,7 @@ never infer a category or save one while merely loading a persona. Personas with
 human retain their single list.
 Offer **Add a task** after Assistant as a conversation action for another assignment.
 
-This ordering does not authorize staffing or override a specific assignment. Never infer
-a person's sex, gender or pronouns from their name. Use neutral language unless the person
-has specified otherwise.
+This ordering does not authorize staffing or override a specific assignment.
 
 Do not show implementation IDs or full procedures. Add a task is a conversation action,
 not a saved task or workflow. A supplied brief skips the menu. Inspect the selected

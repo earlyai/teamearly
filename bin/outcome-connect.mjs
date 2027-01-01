@@ -5,7 +5,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {withCompanyConfigLock} from './company-registry.mjs';
 import {companyDefault,companyLocations,configFile,drivesOfKind,folderProblem,hasMoved,isNoted,isShared,isWhereTheTeamHasIt,isWithoutFolder,outcomeStorageLocations,outcomeStorageSettings,outputContentStore,placeIdOf,startOfDrive,storagePlace,THIS_COMPUTER,withConnected} from './outcome-storage.mjs';
-import {driveName,findDrives,locateShared,OWN_FOLDER,realFolder,sharedAt,takesFiles} from './shared-drives.mjs';
+import {requireDepartmentHead} from './department-knowledge.mjs';
+import {chosenAddress,hasAddresses,keepsAddresses} from './drive-links.mjs';
+import {driveName,findDrives,locateShared,OWN_FOLDER,realFolder,sharedAt,takesFiles,teamFolder} from './shared-drives.mjs';
 import {below} from './shared-path.mjs';
 import {json,readConfig,replaceFile,requireThat} from './store.mjs';
 import {connectLocal,suggestLocal} from './this-computer.mjs';
@@ -270,13 +272,50 @@ export function readCompanyFile(data,parts) {
   return fs.readFileSync(found,'utf8');
 }
 
-/** outcomes-folder: `check`, `connect` and `disconnect`, all on this computer only. */
-export function outcomesFolder(data,company,org,action,args) {
-  const takes={check:['contributorIds','functionKey'],connect:['storageId','driveRoot','folder','create'],disconnect:['storageId']}[action];
+/** Whether `by` may change where these outcomes go: the owner for the company's folder, and its head or the CEO for a department's. */
+function mayChange(org,place,by) {
+  if(place.kind==='company') return by===org.ownerId;
+  try {requireDepartmentHead(org,place.functionKey,by);return true;} catch {return false;}
+}
+/**
+ * The same folders, with `addLink` for one that has no address on the web although it can: who may change it is asked, but
+ * never while Google Drive is still syncing the folder. It only reads, since a check doesn't show that the user saw the
+ * question: a saved address ends it, or skipLink. Nothing that goes wrong here stops a check.
+ */
+function withAddLink(data,company,org,folders,by) {
+  if(!by || !keepsAddresses(company)) return folders;
+  try {
+    // Not `outcomeLinksAsked`, which an earlier build wrote before the user had answered.
+    const skipped=readConfig(configFile()).outcomeLinksSkipped?.[company.id] ?? [];
+    const canAdd=({state,storageId,root,functionKeys})=>{
+      const place=state==='connected' && !skipped.includes(storageId) && storagePlace(data,company,functionKeys[0],storageId);
+      if(!place || !place.path || place.address || !hasAddresses(place.drive) || !mayChange(org,place,by)) return false;
+      try {
+        // Chosen again it has to be the same place for everyone, also when this user has the folder elsewhere in the drive.
+        const here=teamFolder({root}),{tries,askAddress}=chosenAddress(company,here,undefined,place);
+        return here.path===place.path && here.drive===place.drive && Boolean(tries[0] || askAddress);
+      } catch {return false;}
+    };
+    return folders.map(folder=>canAdd(folder) ? {...folder,addLink:true} : folder);
+  } catch {return folders;}
+}
+/** Remembers on this computer that the user wants no address for this folder, so that `addLink` doesn't come again. */
+function skipLink(data,company,{storageId}) {
+  const {id}=placeOf(data,company,storageId);
+  withCompanyConfigLock(configFile(),()=>{
+    const settings=readConfig(configFile()),all=settings.outcomeLinksSkipped,skipped=Array.isArray(all?.[company.id]) ? all[company.id] : [];
+    if(!skipped.includes(id)) replaceFile(configFile(),json({...settings,outcomeLinksSkipped:{...all,[company.id]:[...skipped,id]}}));
+  });
+  return {status:'skipped',storageId:id};
+}
+
+/** outcomes-folder: `check`, `connect`, `disconnect` and `skip-link`, all on this computer only. */
+export function outcomesFolder(data,company,org,action,args,by) {
+  const takes={check:['contributorIds','functionKey'],connect:['storageId','driveRoot','folder','create'],disconnect:['storageId'],'skip-link':['storageId']}[action];
   requireThat(Object.keys(args).every(field=>takes.includes(field)),'outcomes-folder '+action+' takes only '+takes.join(', '));
-  if(action!=='check') return (action==='connect' ? connect : disconnect)(data,company,args);
+  if(action!=='check') return {connect,disconnect,'skip-link':skipLink}[action](data,company,args);
   const {contributorIds,functionKey}=args;
   requireThat(contributorIds===undefined || (Array.isArray(contributorIds) && functionKey===undefined),'Pass contributorIds, a list, or functionKey');
   requireThat(functionKey===undefined || org.teams.some(team=>team.functionKey===functionKey),'Department does not exist: '+functionKey);
-  return {folders:foldersFor(data,company,org,contributorIds ? departmentsOf(org,contributorIds) : [functionKey])};
+  return {folders:withAddLink(data,company,org,foldersFor(data,company,org,contributorIds ? departmentsOf(org,contributorIds) : [functionKey]),by)};
 }

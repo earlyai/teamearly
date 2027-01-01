@@ -81,7 +81,7 @@ Preview and ask as usual; previews need no token. After the user's yes, run the 
 workflow, a profile, a task and its steps, outcomes, approvals, meeting settings, the company's name and time zone. When the command succeeds, the change is saved for the whole
 team and nothing else has to be sent or checked (a revision of Early's in its result is the one before this change). When it returns `needs-access`, or says that access has ended, make the `call` and run the same command again with the new token.
 
-**Rename and time zone:** only `rename-company` and `workspace-timezone`. Never `update_company` with a name or a time zone: Early refuses it for this company.
+**Rename and time zone:** only `rename-company` and `workspace-timezone`, each previewed first and saved with its `reviewToken`. Never `update_company` with a name or a time zone: Early refuses it for this company.
 
 **Company knowledge** (`save-context`): with `scope` and, for a department, `functionKey` and `actorId`, as always.
 
@@ -90,7 +90,7 @@ team and nothing else has to be sent or checked (a revision of Early's in its re
 | The command says | What to do |
 | --- | --- |
 | The preview, the review, the outcome or the record changed | Preview it again. When it shows the same change the user approved, save it without asking again. Otherwise show the difference and ask |
-| `… changed in Early since this computer last had it … Now: …` | Show what is there now and who approved it, beside the new text, and ask "Replace it?" Run the same command again only after a yes |
+| `… changed in Early since this computer last had it … Now: …` | Show what is there now and who approved it, beside the new text, and ask "Replace it?" Run the same command again only after a yes, a rename with the `reviewToken` of a new preview |
 | Teammates keep changing the same records, or others are saving | Run it again once, then tell the user |
 | It is not known whether this was saved | Tell the user at once that Early isn't answering and that you're trying once more. Then run exactly the same command with the same data again: it never saves twice. When it still isn't known, say "I couldn't confirm that this was saved. I'll check it before anything else." and refresh before the next change |
 | This department already has knowledge, and it stays … | Tell the user where its knowledge is and that choosing another place doesn't move it, so nothing changed. When it says how to go on here, offer that |

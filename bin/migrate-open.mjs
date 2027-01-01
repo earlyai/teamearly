@@ -227,8 +227,10 @@ function register({ config, company, from, to, then = settings => settings }) {
   });
 }
 
+/** Whether this Early keeps the addresses of shared folders; see keepsAddresses. */
+export const addressesIn = early => early.outcomeAddressSupported === true ? { outcomeAddressSupported: true } : {};
 /** What Early keeps of the company itself, as its folder has it. */
-export const companyFields = (early, companyId) => ({ name: early.name, earlyCompanyId: companyId, openedFromEarly: true, ...(Array.isArray(early.outcomeStorage) ? { outcomeStorage: early.outcomeStorage } : {}),
+export const companyFields = (early, companyId) => ({ name: early.name, earlyCompanyId: companyId, openedFromEarly: true, ...(Array.isArray(early.outcomeStorage) ? { outcomeStorage: early.outcomeStorage } : {}), ...addressesIn(early),
   ...Object.fromEntries(['timeZone', 'timeZoneSetAt', 'renamedAt'].filter(field => early[field]).map(field => [field, early[field]])) });
 
 /** Builds the company in `staging` from what Early sent, and returns what is not the same there. `then(org)` runs before that is checked. */

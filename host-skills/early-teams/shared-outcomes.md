@@ -27,6 +27,9 @@ Ask only about a folder that isn't `connected`. When nothing is returned, say no
 
 "Skip" is always a choice, and the task goes on without the folder.
 
+**`addLink: true`** comes with every check, for the person who may change that folder, until they answer. Ask about each folder at most once in a conversation, however many checks return it: "Do you want teammates to open outcomes in <driveName> from Early's website? I'd save the web address of <company or department>'s outcomes folder." with "Yes" and "Skip". After a yes, choose the same folder again at its `root`, as below: the saved address ends the question.
+After "Skip", also when they said yes and then skip the address, save nothing else and run `outcomes-folder` with `--confirm` and `{"action":"skip-link","storageId":"<from the check>"}`. It is never asked again for that folder on this computer. Never run it when they didn't answer.
+
 ## Choose the folder
 
 When the user asks to have a shared folder for the company's outcomes, or to change it or turn it off. A new company is asked about it once, as [Create a company in Early](early-create.md) says; don't propose one at any other time, unless a result says so. Any drive that the whole team syncs works.
@@ -35,7 +38,8 @@ The company's folder can be changed by its owner or a team admin. For one depart
 1. Get the absolute path of an existing folder. Never create one unless the user asks.
 2. Preview: `outcomes-folder` with `{"action":"set","root":"<folder>"}`, or `{"action":"off"}`. **`needs-drive-root`:** ask "Where does your team's drive start on this computer?" and preview again with `driveRoot`.
    It is the folder that every teammate has too, such as "Shared drives/Marketing" or a synced library, never their own user folder.
-3. Show `after.path` in `after.driveName` and, when there is one, what it replaces (`before`). Say what `notes` names, one short line each:
+   **`askAddress: true`:** the folder's address on the web wasn't found here. Ask once, before you show the preview: "To let teammates open this folder from Early, open it in your browser and paste its address here." with "Skip". Preview again with the answer as `address`, exactly as pasted; when it is refused, say why and ask for it once more. After "Skip", go on with the preview you have, and once the folder is saved run `skip-link` with its `storageId`, as for `addLink`.
+3. Show `after.path` in `after.driveName` and, when there is one, what it replaces (`before`). Show `after.address`, when there is one, as a link to open: "Check that this opens the same folder: <link>". It is saved with the same approval, gives nobody access by itself, and lets the team open the folder from Early's website. When it opens another folder, ask for the right address as for `askAddress`, or pass `address: null` to save none. Say what `notes` names, one short line each:
    - `whole-team`: this changes where outcomes go for the whole team.
    - `drafts-visible`: everyone who has access to this folder can see drafts too.
    - `files-stay`: outcomes that are already saved stay in the old folder, and still open from there.

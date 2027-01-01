@@ -72,9 +72,12 @@ export function startMigration({ file, state, company, workspace, createdAt, tim
   if (name !== undefined) next.name = name;
   saveMigration(file, next);
   const linked = next.earlyCompanyId ?? (next.asNew ? undefined : company.earlyCompanyId);
+  const startedHere = next.earlyCompanyId !== undefined || (approver !== undefined && next.approvedBy === approver);
   return {
+    // First, as it is about what to say before the call: that company may be archived since, and then this is a new move.
+    ...(startedHere && !approved ? { say: 'Before you make this call, tell the user only "Checking with Early…". Not that a move was approved or started before, or that it continues: only the answer resumed says so' } : {}),
     company: { id: company.id, name: company.name },
-    startedHere: next.earlyCompanyId !== undefined || (approver !== undefined && next.approvedBy === approver),
+    startedHere,
     // The folder's link may have come with a copy of it, so a person confirms which company is meant.
     confirmCompany: next.earlyCompanyId === undefined && linked !== undefined,
     call: { tool: 'start_migration', arguments: { sourceCompanyId: next.sourceCompanyId, ...(linked ? { companyId: linked } : {}),

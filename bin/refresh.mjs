@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { disk as fs } from './memory.mjs';
 import path from 'node:path';
 import { withCompanyConfigLock } from './company-registry.mjs';
-import { bringInBriefs, bringInLocations, bringInMeetingSettings, bringInTeam, bringInWork, compare, downloadAll, onlyDisagreesInEarly } from './migrate-open.mjs';
+import { addressesIn, bringInBriefs, bringInLocations, bringInMeetingSettings, bringInTeam, bringInWork, compare, downloadAll, onlyDisagreesInEarly } from './migrate-open.mjs';
 import { downloadLists, idOf, migrationFile, uploadCompany } from './migrate-upload.mjs';
 import { digest, json, readConfig, replaceFile, requireThat, store, withRecoverableLock } from './store.mjs';
 
@@ -112,7 +112,7 @@ async function download({ state, workspace, company, org, config, post, run, run
   const gone = Object.keys(known).filter(id => !rows.has(id));
   const places = lists.get('company').outcomeStorage, sharedFolders = Array.isArray(places);
   // Also when only an update of this plugin, or of Early, brings the company's shared folders, or takes them away.
-  const learned = sharedFolders !== folderFeature(state) || (sharedFolders && JSON.stringify(places) !== JSON.stringify(company.outcomeStorage));
+  const learned = sharedFolders !== folderFeature(state) || Boolean(company.outcomeAddressSupported) !== Boolean(addressesIn(lists.get('company')).outcomeAddressSupported) || (sharedFolders && JSON.stringify(places) !== JSON.stringify(company.outcomeStorage));
   if (!changed.length && !gone.length && !learned) return undefined;
 
   const has = kind => changed.some(row => row.kind === kind), keys = kind => changed.filter(row => row.kind === kind).map(row => row.key);
@@ -227,7 +227,8 @@ export function saveRefreshedTeam({ data, company, org, from, early }) {
   }
   const fields = Object.fromEntries(['name', 'timeZone', 'timeZoneSetAt', 'renamedAt'].filter(field => early[field]).map(field => [field, early[field]]));
   if (Array.isArray(early.outcomeStorage)) fields.outcomeStorage = early.outcomeStorage;
-  if (Object.entries(fields).some(([field, value]) => JSON.stringify(company[field]) !== JSON.stringify(value))) data.write(['company.json'], json({ ...company, ...fields }));
+  const { outcomeAddressSupported: known, ...rest } = company, now = addressesIn(early);
+  if (known !== now.outcomeAddressSupported || Object.entries(fields).some(([field, value]) => JSON.stringify(company[field]) !== JSON.stringify(value))) data.write(['company.json'], json({ ...rest, ...fields, ...now }));
   return { status: 'saved' };
 }
 
