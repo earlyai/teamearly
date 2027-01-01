@@ -47,7 +47,10 @@ place the hire in that department, reporting to that head, and go to step 3 (pre
    role owns, how it works, what it delivers, and where its authority stops. Propose a short
    lowercase key (for example `plugin-developer`) and a title. Show concise responsibilities,
    its `custom/<key>` ID and workspace-only scope; offer full role text on request.
-   **Business Workflows.** Every new employee includes one company onboarding workflow,
+   **Business Workflows.** When a standalone AI specialist’s Talent pool role has `readyOnHire: true`,
+   keep its supplied workflows as Business Workflows ready to use, in title order.
+   Follow the preview’s workflow titles and types. Omit `onboardingTitle` when keeping these workflows.
+   Otherwise, a new hire includes one company onboarding workflow,
    shown in the hire preview, to learn their first job at the company. When that job is known, pass `onboardingTitle`
    in the preview and approved hire (for example, “Onboard your website”). Use the
    generic title only when the job is unknown. This names the same company method. An AI CEO

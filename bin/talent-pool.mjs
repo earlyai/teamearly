@@ -324,7 +324,8 @@ export function resolveTalentPool({ folder, release, env = process.env } = {}) {
     return readCachedRelease(talentPoolCacheRoot(env), release) ?? fail('Talent pool release ' + release + ' is not available here');
   }
   // A release that needs a newer plugin is skipped: it may rely on something this plugin cannot do.
-  const usable = [bundled, ...cachedReleases(env)].filter(pool => pool && !pool.withdrawn && compatibleRelease(pool));
+  // The bundled files already ship with this code. The minimum gates separately distributed files.
+  const usable = [bundled, ...cachedReleases(env)].filter(pool => pool && !pool.withdrawn && (pool === bundled || compatibleRelease(pool)));
   const newest = usable.reduce((best, pool) => !best || compareReleases(pool.release, best.release) > 0 ? pool : best, null);
   return newest ?? bundled ?? fail(NO_TALENT_POOL);
 }
@@ -371,7 +372,9 @@ export function talentPoolRoleList(pool, {withContent = false} = {}) {
   const entries = filesUnder(path.join(pool.dir, 'roles')).map(file => 'roles/' + file)
     .filter(file => ['role', 'workflow'].includes(entryKind(file)))
     .map(file => talentPoolEntry(file, fs.readFileSync(path.join(pool.dir, ...file.split('/')), 'utf8')));
-  return entries.filter(entry => entry.kind === 'role').map(entry => ({ ...entry.meta, ...(withContent ? { content: entry.content } : {}) }))
+  return entries.filter(entry => entry.kind === 'role').map(entry => ({ ...entry.meta,
+    ...(frontMatter(entry.content).fields.readyOnHire === 'true' ? {readyOnHire:true} : {}),
+    ...(withContent ? { content: entry.content } : {}) }))
     .sort((a, b) => byText(a.role, b.role))
     .map(role => ({ ...role, workflows: entries.filter(entry => entry.kind === 'workflow' && entry.meta.role === role.role)
       .map(entry => ({ workflow: entry.meta.workflow, title: entry.meta.title, summary: entry.meta.summary, ...(withContent ? { content: entry.content } : {}) }))

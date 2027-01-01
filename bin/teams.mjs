@@ -524,6 +524,7 @@ function talentPoolRole(options, roleId, wantedVersion) {
     [id, content.match(talentPoolSummaryLine)?.[2]]));
   const firstJob = firstJobOf(source);
   return { id: roleId, title: savedRoleTitle(source, roleId), version, playbooks, playbookSummaries,
+    ...(frontMatter(source).fields.readyOnHire === 'true' ? {readyOnHire:true} : {}),
     ...(firstJob && Object.hasOwn(playbooks, firstJob) ? {firstJob} : {}),
     release: resolved.release, ...snapshotTalentPoolLinks(pool, file, source) };
 }
@@ -3600,13 +3601,14 @@ function execute(command, args, options, locked = false) {
       const playbookSummaries = Object.fromEntries(Object.keys(playbooks).map(workflowId => [
         workflowId, workflowSummary(summaries[workflowId] ?? role.playbookSummaries?.[workflowId])
       ]));
+      const headHire = rootSeat || existing?.kind === 'function-lead';
+      const readyOnHire = !headHire && !human && role.readyOnHire && Object.keys(playbooks).length > 0;
       const workflowTypes = Object.fromEntries(Object.keys(playbooks).map(workflowId => [
         workflowId, args.playbooks === undefined || (role.playbooks?.[workflowId] && playbooks[workflowId].trim() === role.playbooks[workflowId].replace(talentPoolSummaryLine,'$1').trim())
-          ? {workflowType:'starter',provenance:{kind:'catalog',roleId:role.id,workflowId,version:role.version}}
+          ? {workflowType:readyOnHire ? 'company' : 'starter',provenance:{kind:'catalog',roleId:role.id,workflowId,version:role.version}}
           : {workflowType:'company'}
       ]));
       // Only the new-hire path creates this method. Pairing and migration never add it.
-      const headHire = rootSeat || existing?.kind === 'function-lead';
       // A Talent pool role's own first job, when hired with it, is the onboarding workflow itself (saved once).
       const firstJob = !headHire && !human && role.firstJob && Object.hasOwn(playbooks, role.firstJob) &&
         workflowTypes[role.firstJob].workflowType === 'starter' ? role.firstJob : null;
@@ -3623,7 +3625,7 @@ function execute(command, args, options, locked = false) {
       const starter = onboardingStarter({title:onboardingTitle,lead:headHire,roleTitle:role.title,responsibilities:hire.responsibilities});
       const method = leader ? buildYourTeam(rootSeat ? null : team.name) : starter.content;
       if (firstJob) workflowTypes[firstJob] = {workflowType:'company',onboarding:true,provenance:workflowTypes[firstJob].provenance};
-      else {
+      else if (!readyOnHire) {
         playbooks[onboardingId] = method;
         playbookSummaries[onboardingId] = leader ? 'Get real work done first, then grow the team around it.'
           : starter.summary;
