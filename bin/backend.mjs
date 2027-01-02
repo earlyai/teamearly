@@ -3,6 +3,8 @@
 // sign-in; nothing here contacts the network or changes the host's configuration.
 import { featureOn } from './plugin-id.mjs';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CHANNELS = new Set(['qa', 'production']);
@@ -102,12 +104,60 @@ function mcpPanel(name, builtIn, { CLAUDE_CODE_ENTRYPOINT: app } = {}) {
   return { server: name };
 }
 
-/** What the plugin's .mcp.json holds when it brings the connection; Claude Code and Codex read the same file. */
-export const builtInConnection = ({ serverName, mcpUrls, clientId, callbackPort }) =>
-  ({ mcpServers: { [serverName]: { type: 'http', url: mcpUrls.production, oauth: { clientId, callbackPort } } } });
+/**
+ * What a connection file holds when the plugin brings the connection: `.mcp.json` for Claude Code, with the fixed
+ * callback port, and `.mcp.codex.json` for Codex, without it. In the Codex app, the Install button holds a fixed port
+ * for five minutes when its browser tab is closed, so the next sign-in fails.
+ */
+export const builtInConnection = ({ serverName, mcpUrls, clientId, callbackPort }, { fixedPort = true } = {}) =>
+  ({ mcpServers: { [serverName]: { type: 'http', url: mcpUrls.production, oauth: { clientId, ...(fixedPort ? { callbackPort } : {}) } } } });
+
+/**
+ * Where Codex saves the sign-in that this plugin makes, for our command only. By default `codex mcp login` saves it to
+ * the keychain, while the ChatGPT app can look in an encrypted file (features.secret_auth_storage) and not find it.
+ * Both look in ~/.codex/.credentials.json when their own store has nothing. Change the store here, and only here.
+ */
+const CODEX_STORE = 'file';
+
+/**
+ * Whether to use that store: on macOS and Linux, unless the user's own config.toml names one with a top-level key.
+ * Settings that can't be read, other than ones that don't exist, count as naming one: then nothing is changed.
+ */
+function usesOurStore(env, platform, readFile) {
+  if (platform !== 'darwin' && platform !== 'linux') return false;
+  const home = env.CODEX_HOME || path.join(env.HOME || os.homedir(), '.codex');
+  let settings;
+  try {
+    settings = readFile(path.join(home, 'config.toml'), 'utf8');
+  } catch (error) {
+    return error.code === 'ENOENT';
+  }
+  // Top-level keys come before the first table header.
+  const topLevel = settings.split(/^\s*\[.*\]\s*(?:#.*)?$/m)[0];
+  return !/^\s*(["']?)mcp_oauth_credentials_store\1\s*=/m.test(topLevel);
+}
+
+/** The `codex mcp` commands that add and end a sign-in. */
+function codexSignIn({ name, mcpUrl, clientId, builtIn }, ourStore) {
+  // No quotes around the value: Codex takes a value that isn't TOML as plain text, and shells drop quotes.
+  const mcp = ['codex', ...(ourStore ? ['-c', `mcp_oauth_credentials_store=${CODEX_STORE}`] : []), 'mcp'];
+  // Removes the sign-in from the keychain, the encrypted file and the plain file. It deliberately names no store:
+  // with the file store, Codex hides a keychain error.
+  const logout = ourStore ? ['codex', '-c', 'features.secret_auth_storage=true', 'mcp', 'logout', name] : ['codex', 'mcp', 'logout', name];
+  return {
+    // Signs in by itself, also when the server exists: it replaces it and never says so.
+    ...(builtIn ? {} : { add: [...mcp, 'add', name, '--url', mcpUrl, '--oauth-client-id', clientId] }),
+    login: [...mcp, 'login', name],
+    // `remove` keeps the sign-in.
+    logout,
+    // `clear` runs before a sign-in, so no old one wins over the new one. `logoutFile` is for when logout fails: it
+    // removes the entry in the file in spite of a keychain error.
+    ...(ourStore ? { clear: logout, logoutFile: [...mcp, 'logout', name] } : {})
+  };
+}
 
 /** Everything the sign-in, status and sign-out commands need, including the exact host commands. */
-export function backendConnection(pluginRoot, env = process.env) {
+export function backendConnection(pluginRoot, env = process.env, { platform = process.platform, readFile = fs.readFileSync } = {}) {
   const settings = readBackendSettings(pluginRoot);
   const channel = channelFor(pluginRoot, settings, env);
   // Where sign-in is required there is no local-only mode: EARLY_TEAMS_STORAGE=local does not apply.
@@ -142,13 +192,7 @@ export function backendConnection(pluginRoot, env = process.env) {
     },
     codex: {
       get: ['codex', 'mcp', 'get', name],
-      // Shows `OAuth` for a server that is signed in, and `Not logged in` for one that isn't.
-      list: ['codex', 'mcp', 'list'],
-      // Signs in by itself, also when the server exists: it replaces it and never says so.
-      ...(builtIn ? {} : { add: ['codex', 'mcp', 'add', name, '--url', mcpUrl, '--oauth-client-id', settings.clientId] }),
-      login: ['codex', 'mcp', 'login', name],
-      // `remove` keeps the sign-in, so signing out needs both.
-      logout: ['codex', 'mcp', 'logout', name],
+      ...codexSignIn({ name, mcpUrl, clientId: settings.clientId, builtIn }, usesOurStore(env, platform, readFile)),
       remove: ['codex', 'mcp', 'remove', name]
     }
   };

@@ -126,7 +126,8 @@ Never create a workspace for it with `company` or `create-company`: that makes a
 3. Select it with `workspace-use`: the returned `workspace`, or without one its `company.id` as `--company-id`. A returned `welcome` opens the reply, word for word. When `workspace` returns no `active.savesInEarly` for it, the rest of this file
    doesn't apply: a new teammate is added with `add-person` and `--confirm`; then bring it in step as sign-in does for a linked workspace, following [Bring the company in step](early-company-sync.md).
 4. **Who they are.** When `person` is not null, that is the user: ask nothing. Otherwise ask once, on its own line: "Which of these people are you: <names in `people`>? Or are you new here?" (without
-   `people`, "What name should your team see for you?"). Skip the question when the user has already said who they are. Then:
+   `people`, "What name should your team see for you?").
+   (Hebrew: "‏מי מהאנשים האלה אתם: <names>? או שאתם חדשים כאן?" Without `people`: "‏איזה שם יראה הצוות?") Skip the question when the user has already said who they are. Then:
    - **One of `people`.** Only a reply that clearly names that person counts. Call `link_person` with their ID.
    - **New.** When the user has given their name and asked to be added, that is the approval; otherwise ask "Add you to <company> as <name>?" Run `add-person` with `name`, `--confirm` and `earlyAccess`,
      then call `link_person` with the returned `person`'s ID. On `already-there`, somebody has that name: when they are not in `people`, that person belongs to another account, so ask for a name that tells the two apart.
@@ -147,7 +148,7 @@ After steps 1–4 of [Connect to your Early account](early-account.md), ask noth
 2. Refresh, as above.
 3. Follow **Who you are** below. The company's owner is the `owner` from `get_company`; never run link-owner.
 
-Then say who is signed in and that <company> is ready.
+Then go on as **After sign-in** in [Connect to your Early account](early-account.md) says. That ending also replaces the last paragraph of **Open it on a new computer** when sign-in opened the company.
 
 **Who you are.** Run `refresh-from-early` with `{"account":"<the email from whoami>"}`. When `you.person` is not null, that is the user: ask nothing. Otherwise, when `sessionHumanId` from
 `workspace` is one of `you.people`, ask "Are you <their name>? Your account (<email>) will be recorded as theirs."; when it isn't, ask as **Who they are** in step 4 above, and add someone new as it says.

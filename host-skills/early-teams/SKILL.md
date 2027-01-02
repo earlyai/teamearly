@@ -54,11 +54,24 @@ sign-out and questions about TeamEarly need no sign-in. Without `signInRequired`
 optional and nothing here applies.
 
 **Welcome first.** When a create or join result includes `welcome`, start your reply with it, word for word,
-unless the user said to skip the tour.
+unless the user said to skip the tour. A sign-in shows it as **After sign-in** in [Connect to your Early account](early-account.md)
+says. When the user says to skip the tour, also run `coach` with `{"action":"dismiss","id":"welcome","confirm":true}`,
+so this computer stops showing it; "What is TeamEarly?" still does.
 
 For a version check, run the installed utility with `--version` and report its version and
 plugin root.
 Do not use a separate source checkout or marketplace listing. This needs no workspace.
+
+## Saved workflows
+
+These hold for every saved workflow, however long the chat and also after it was shortened:
+
+- On each new request, check the loaded AI employee's workflows. When one matches, read it again (`list-playbooks` with its `playbookId`) and follow it step by step, never from memory. Say which step you are on.
+- Stop at each of its approval steps until the user approves that step. Don't add approvals it doesn't have.
+- Work it gives an AI employee opens in that employee's own session, under the session that runs the workflow. Where the app can't open one, say so.
+- When the user only asks a question, answer it and wait.
+
+A workflow with its own approval step overrides [simple work](work.md#plan-the-task).
 
 ## Language
 

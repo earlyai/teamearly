@@ -2,7 +2,7 @@ import { outcomeGroup, outcomeGroups } from './outcome-groups.mjs';
 import { taskSession, attachTaskSession } from './task-sessions.mjs';
 import {migrateWorkflowTypes, workflowContent} from './workflow-types.mjs';
 import { configureAssistant } from './assistant-setup.mjs';
-import {companyOperation, companyReviewToken, companyPreviewNext, companySavedNext, requireReviewedCompany, withCompanyConfigLock, eligibleWelcome, onboardingHandoff} from './company-registry.mjs';
+import {companyOperation, companyReviewToken, companyPreviewNext, companySavedNext, requireReviewedCompany, withCompanyConfigLock, eligibleWelcome, welcomeAfterSignIn, onboardingHandoff} from './company-registry.mjs';
 import {configFile,fileMessage,isWithoutFolder,heldRefusal,fileState,nameFolders,revisionFileAccess,configureOutcomeStorage,outcomeLocationsPlan,outcomeStorageLocations,outcomeStorageSettings,recordOutcomeLocations,outputContentStore,prepareOutputFiles,saveOutputBundle,previousWorkspaceOf} from './outcome-storage.mjs';
 import { authorshipOf, isoTime, stampChangedRecords, stampRecord, nextRecordMetadata } from './record-metadata.mjs';
 import { choiceTime, outcomeListing, recordVisible, updateTaskListings, VISIBILITY_FILE, visibilityFile, withCarriedVisibility, withListing, withQuietChange } from './outcome-visibility.mjs';
@@ -138,6 +138,7 @@ const operations = {
     '}. Refuses when this Early cannot send the Talent pool through a download',
   'talent-pool-fetch': '{token (from begin_download; never shown; pass the data with --data -), release} with --confirm; needs no workspace and changes no company data. Downloads the release\'s manifest itself, then (with further tokens) its Talent pool entries, checks each against the manifest\'s sha256 and keeps the release for hiring and bringing the team in. Returns {release, status (saved, unchanged or partial), files, remaining (what is still to download, the manifest or entries: begin another download and run it again with the new token and the same release)}. Refuses, keeping nothing of it, when an entry does not match',
   'verify-sign-in': '{token (from begin_download; never shown; pass the data with --data -)} needs no workspace and changes no company data. Where sign-in is required (--backend returns signInRequired: true), confirms with Early that the user is signed in by spending the token on a small download, and records it for a day on this computer; company work is refused until then (error code SIGN_IN_REQUIRED). Returns {verifiedAt, validUntil}',
+  'welcome-after-sign-in': '{language? (he)} needs no workspace. After a sign-in that the user asked for by itself, returns {welcome}, the approved TeamEarly welcome, and records it as shown; {} when coaching is stopped or the welcome was dismissed',
   'forget-sign-in': '{} needs no workspace. Forgets the confirmed sign-in and any access to a company on this computer, after sign-out. Returns {forgotten}',
   'talent-pool-workflow': '{roleId, workflowId} reads only; needs no workspace. One Talent pool role\'s workflow, from the Talent pool in use (as talent-pool-roles), for a leader\'s starter task run without a hire: {release, source, role:{role, version, title, description}, workflow:{workflow, title, summary, content}}',
   'start-team': '{approverId} with --confirm; only on the new-company onboarding route, right after the company knowledge is saved or skipped. Creates the starting team with no preview: the CEO, then the Marketing, Sales and Operations departments, each with its head (no human). First checks that the Talent pool has all four roles and refuses, creating nothing, when one is missing. Safe to run again: a department that exists is not created again and a filled seat keeps its holder. approverId is who approved the company knowledge, or the owner when it was skipped. Returns {created:[{hireId, name, roleTitle, department}], kept? (seats already filled: [{hireId (null for a person), name, roleTitle, department}]), nextStep, dashboard}: follow nextStep',
@@ -5468,6 +5469,7 @@ export function runCli(argv = process.argv.slice(2), readInput = () => fs.readFi
       }
       // Coaching needs no company and no sign-in. Here it is the command that the host already allowed.
       if (requestedCommand === 'coach') { process.stdout.write(json(coach(payload))); return 0; }
+      if (requestedCommand === 'welcome-after-sign-in') { process.stdout.write(json(welcomeAfterSignIn(payload))); return 0; }
       // teamearly: company work waits until the utility has confirmed the Early sign-in itself.
       requireSignIn(requestedCommand, new URL('../', import.meta.url));
       // A company that is only in Early is named by its ID alone.

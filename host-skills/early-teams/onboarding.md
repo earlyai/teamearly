@@ -7,7 +7,7 @@ Coach messages and milestone lessons stay in [Coach](coach.md).
 
 When a user is new or asks to get started, proactively guide them one explanation and one next step
 at a time. An existing company does NOT mean an experienced person. At the first onboarding
-interaction (the welcome comes from create and join; see Welcome first in the main skill), determine whether they are creating a company or selecting
+interaction (the welcome comes from create, join and sign-in; see Welcome first in the main skill), determine whether they are creating a company or selecting
 an existing one. Do not create a company when the user has selected one already.
 Honor **Skip the tour** and **I already know TeamEarly** when the user says them (never offer them). Either choice skips this personal tour, not company setup or company knowledge,
 normal approvals, required delivery links, or the on-demand FAQ. “Stop coaching” still disables all

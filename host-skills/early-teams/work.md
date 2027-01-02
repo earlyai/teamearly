@@ -114,7 +114,8 @@ coaching disabled and never gets a dismissal prompt or coaching receipt.
 **Simple work starts from the request.** One hire, one result, no human-linked contributor, no
 sensitive sources, nothing sent or published, no requested review: the user's explicit request approves the plan and confirms
 start-task (`planApprovedBy` is that user, `planApproval: "request"`). Start the task and do the work without a preview.
-Preview a plan first for anything else, or when the user asks to see it.
+Preview a plan first for anything else, or when the user asks to see it. A matching saved workflow with its own
+approval step comes first: follow [Saved workflows](SKILL.md#saved-workflows).
 
 1. Read the org. For any human-linked contributor, read [Personal assistant workflows](personal-assistant.md)
    before planning, even after a direct assignment. Propose one small result, a hired colleague,

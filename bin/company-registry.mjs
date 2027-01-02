@@ -33,7 +33,7 @@ export function onboardingHandoff(companyId, route, nextStep) {
 // Registry and launcher belong to this local account, never to a company workspace.
 /** The approved welcome: when `include` is true, coaching is on, it was not dismissed, and it was
  * never shown, or `again` (creating another company) and it was not shown in the last hour, so one
- * creation's previews show it once. Returning it records it as shown. */
+ * creation's previews show it once. `again: 'always'` is for after a sign-in. Returning it records it as shown. */
 const welcomeAgainAfterMs=60*60*1000;
 export function eligibleWelcome(include, language, again=false) {
   if (!include) return {};
@@ -41,7 +41,7 @@ export function eligibleWelcome(include, language, again=false) {
     const preferences=coach({action:'preferences'});
     const topic=preferences.topics.find(item=>item.id==='welcome');
     const shown=topic?.lastShownAt;
-    const recent=shown!==undefined && (!again || Date.now()-shown<welcomeAgainAfterMs);
+    const recent=again!=='always' && shown!==undefined && (!again || Date.now()-shown<welcomeAgainAfterMs);
     if (preferences.disabled || topic?.dismissed || recent) return {};
     const welcome=coach({action:'read',id:'welcome',...(language?{language}:{})}).answer;
     // A blocked settings folder (e.g. Codex's sandbox) must not cost the newcomer their welcome.
@@ -51,6 +51,12 @@ export function eligibleWelcome(include, language, again=false) {
     return {};
   }
 }
+
+/** After a sign-in the welcome comes every time, unless coaching is stopped or the welcome was dismissed. */
+export const welcomeAfterSignIn=({language,...other}={})=>{
+  requireThat(Object.keys(other).length===0,'welcome-after-sign-in takes only language');
+  return eligibleWelcome(true,language,'always');
+};
 
 /** What the user approves when a company is created. The preview returns it, and saving needs it back, so a
  * company is never created from a request alone. `path` is null for the direct create-company operation. */

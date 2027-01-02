@@ -7,4 +7,5 @@ description: Load a persona, plan an assignment, resume a saved task in TeamEarl
 
 Read the installed [TeamEarly skill](../early-teams/SKILL.md). Follow its workspace
 selection and `work` workflow, using the same bundled utility.
+Its **Saved workflows** rules hold for every later request in this chat, also after it is shortened: read them again if you no longer have them.
 Preview any changes and get explicit approval before writing.

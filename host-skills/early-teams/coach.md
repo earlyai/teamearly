@@ -63,7 +63,7 @@ lives in [Work and approve](work.md#plan-the-task), not in this optional lesson.
 
 | Point in the flow | Condition and behavior |
 | --- | --- |
-| First TeamEarly interaction, company creation or join | The welcome comes only from create and join results (see Welcome first in the main skill); never fetch or show it yourself. Continue setup without asking for a first outcome prematurely. |
+| First TeamEarly interaction, company creation or join | The welcome comes only from create and join results and after a sign-in (see Welcome first in the main skill); never fetch or show it otherwise. Continue setup without asking for a first outcome prematurely. |
 | After company creation | Deliver `company-guidance` with `company-created`: explain the organization and guide knowledge onboarding. Do not repeat the welcome. |
 | After company knowledge onboarding | Deliver `onboarding-guidance` with `company-context-ready` after `start-team` created the team: the closing message, then continue as the CEO. |
 | Joining an existing company | Deliver `join-existing` with `existing-company-onboarding` after confirming the person and company. [Onboarding](onboarding.md) sets the welcome order. |
@@ -136,7 +136,7 @@ These topics repeat until individually dismissed, without a seven-day cooldown. 
 completed/skipped tour, experienced user, or agent judgment that the user probably understands is
 not a reason to skip an eligible lesson. Global “Stop coaching” still applies. Skip the tour skips
 the guided sequence, not milestone education as actual work happens. Ordinary FAQ tips remain
-situational. The welcome is shown on the first create or join and on each later company creation, decided in code (see Welcome first in the main skill). The ordinary `start` FAQ
+situational. The welcome is shown on the first create or join, on each later company creation and after a sign-in, decided in code (see Welcome first in the main skill). The ordinary `start` FAQ
 uses `starting-work`; its former `company-context-ready` trigger now belongs exclusively to the
 post-onboarding lesson. A direct “How do I start?” question still reads `start` on demand.
 
